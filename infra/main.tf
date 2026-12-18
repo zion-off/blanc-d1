@@ -45,6 +45,7 @@ locals {
     { name = "DB", type = "d1", id = cloudflare_d1_database.blanc_d1.id },
     { name = "TOKEN", type = "secret_text", text = var.token },
     { name = "TOKEN_NEXT", type = "secret_text", text = var.token_next },
+    { name = "FEED", type = "durable_object_namespace", class_name = "ChangeFeed" },
   ]
 }
 
@@ -62,6 +63,11 @@ resource "cloudflare_workers_script" "blanc_d1" {
   compatibility_date = "2025-09-01"
 
   bindings = [for binding in local.bindings : binding if binding.name != "TOKEN_NEXT" || nonsensitive(var.token_next != "")]
+
+  migrations = {
+    new_tag            = "v1"
+    new_sqlite_classes = ["ChangeFeed"]
+  }
 
   observability = {
     enabled            = true
