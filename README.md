@@ -2,7 +2,7 @@
 
 A [blanc](https://github.com/zion-off/blanc) store backend that keeps lists in Cloudflare D1, so the same data shows up on every machine. When one running view changes something, the others update without polling.
 
-> In development. The Worker currently has token authentication and a health endpoint. The store API, the change feed and the `blanc-store-d1` program that blanc starts are not built yet.
+> In development. The Worker authenticates requests, serves the store methods for lists, items and statuses, and has a health endpoint. The change feed and the `blanc-store-d1` program that blanc starts are not built yet.
 
 ## How it will work
 
@@ -18,6 +18,24 @@ blanc (CLI or TUI) → blanc-store-d1 → HTTPS → Worker → D1
 ## Authentication
 
 Every request carries `Authorization: Bearer <token>`. The Worker compares it in constant time against `TOKEN`, and also against `TOKEN_NEXT` while a token is being rotated. A missing or wrong token gets a `401` with no further detail, and the rejection is logged without the token. Both secrets must be at least 32 characters.
+
+## API
+
+Every store method is a `POST` to `/v1/<method>`. The body is the method's parameters as JSON, as the [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) defines them, and the response is the method's result, or `null` when it has none. The methods are `lists.create`, `lists.get`, `lists.find_by_name`, `lists.all`, `lists.summaries`, `lists.update`, `lists.delete`, `items.create`, `items.get`, `items.by_list`, `items.update`, `items.delete`, `statuses.create`, `statuses.get`, `statuses.all`, `statuses.delete` and `statuses.seed`. `statuses.seed` inserts the built-in statuses that are missing and can be repeated safely.
+
+`GET /v1/health` reports whether the database answers a query.
+
+A failure has the body `{ "error": { "kind": "...", "message": "..." } }`.
+
+| Kind | Status |
+| --- | --- |
+| `unauthorized` | 401 |
+| `not_found`, `unknown_method` | 404 |
+| `already_exists`, `in_use` | 409 |
+| `invalid` | 422 |
+| `internal` | 500 |
+
+The tables are created on the first request, and an isolate that has applied the schema does not check it again.
 
 ## Layout
 
