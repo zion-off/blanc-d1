@@ -293,6 +293,7 @@ func TestWorkerErrorsKeepTheirKindsAndHideInternalDetail(t *testing.T) {
 		{"already exists", &worker.Error{Kind: "already_exists", Message: "x"}, "already_exists", jsonrpc.CodeDomain, "x"},
 		{"in use", &worker.Error{Kind: "in_use", Message: "x"}, "in_use", jsonrpc.CodeDomain, "x"},
 		{"invalid", &worker.Error{Kind: "invalid", Message: "x"}, "invalid", jsonrpc.CodeDomain, "x"},
+		{"conflict", &worker.Error{Kind: "conflict", Message: "x"}, "conflict", jsonrpc.CodeDomain, "x"},
 		{"unauthorized", &worker.Error{Kind: "unauthorized", Message: "Unauthorized"}, "internal", jsonrpc.CodeDomain, "store.d1.token"},
 		{"unknown method", &worker.Error{Kind: "unknown_method", Message: "x"}, "internal", jsonrpc.CodeDomain, "lists.all"},
 		{"worker failure", &worker.Error{Kind: "internal", Message: "Internal error"}, "internal", jsonrpc.CodeDomain, "Internal error"},
