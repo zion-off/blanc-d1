@@ -32,6 +32,7 @@ const STATUS: Record<ResponseKind, ContentfulStatusCode> = {
   unauthorized: 401,
   not_found: 404,
   already_exists: 409,
+  conflict: 409,
   in_use: 409,
   invalid: 422,
   unknown_method: 404,

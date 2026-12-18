@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { filterSchema, itemSchema, itemUpdateSchema, newItemSchema } from '../../../domain/item.ts';
+import {
+  filterSchema,
+  guardedItemUpdateSchema,
+  itemSchema,
+  newItemSchema,
+} from '../../../domain/item.ts';
 import { methodsOf } from '../method.ts';
 
 const { read, write } = methodsOf('items');
@@ -15,8 +20,8 @@ export const itemMethods = [
     z.object({ list_id: itemSchema.shape.list_id, filter: filterSchema.default({}) }),
     async (items, { list_id, filter }) => ({ items: await items.byList(list_id, filter) }),
   ),
-  write('items.update', z.object({ item: itemUpdateSchema }), async (items, { item }) =>
-    items.update(item),
+  write('items.update', guardedItemUpdateSchema, async (items, { item, expected_updated_at }) =>
+    items.update(item, expected_updated_at),
   ),
   write('items.delete', byId, async (items, { id }) => items.delete(id)),
 ];

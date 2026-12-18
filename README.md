@@ -21,7 +21,7 @@ Every request carries `Authorization: Bearer <token>`. The Worker compares it in
 
 ## API
 
-Every store method is a `POST` to `/v1/<method>`. The body is the method's parameters as JSON, as the [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) defines them, and the response is the method's result, or `null` when it has none. The methods are `lists.create`, `lists.get`, `lists.find_by_name`, `lists.all`, `lists.summaries`, `lists.update`, `lists.delete`, `items.create`, `items.get`, `items.by_list`, `items.update`, `items.delete`, `statuses.create`, `statuses.get`, `statuses.all`, `statuses.delete` and `statuses.seed`. `statuses.seed` inserts the built-in statuses that are missing and can be repeated safely.
+Every store method is a `POST` to `/v1/<method>`. The body is the method's parameters as JSON, as the [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) defines them, and the response is the method's result, or `null` when it has none. The methods are `lists.create`, `lists.get`, `lists.find_by_name`, `lists.all`, `lists.summaries`, `lists.update`, `lists.delete`, `items.create`, `items.get`, `items.by_list`, `items.update`, `items.delete`, `statuses.create`, `statuses.get`, `statuses.all`, `statuses.delete` and `statuses.seed`. `statuses.seed` inserts the built-in statuses that are missing and can be repeated safely. `lists.update` and `items.update` also carry `expected_updated_at`, the `updated_at` the caller read, and change the record only if it still has that value; otherwise the answer is `conflict`, or `not_found` when the record is gone.
 
 `GET /v1/health` reports whether the database answers a query.
 
@@ -31,7 +31,7 @@ A failure has the body `{ "error": { "kind": "...", "message": "..." } }`.
 | --- | --- |
 | `unauthorized` | 401 |
 | `not_found`, `unknown_method` | 404 |
-| `already_exists`, `in_use` | 409 |
+| `already_exists`, `in_use`, `conflict` | 409 |
 | `invalid` | 422 |
 | `internal` | 500 |
 

@@ -118,3 +118,11 @@ export function itemParams(listId: number, title: string, extra: Record<string, 
     },
   };
 }
+
+export function listUpdate(list: { updated_at: string }, changes: Record<string, unknown> = {}) {
+  return { list: { ...list, ...changes }, expected_updated_at: list.updated_at };
+}
+
+export function itemUpdate(item: { updated_at: string }, changes: Record<string, unknown> = {}) {
+  return { item: { ...item, ...changes }, expected_updated_at: item.updated_at };
+}

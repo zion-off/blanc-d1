@@ -2,6 +2,7 @@ import { invalid } from '../../domain/errors.ts';
 import { z } from 'zod';
 import type { Item, ItemFilter, ItemRepository, ItemUpdate, NewItem } from '../../domain/item.ts';
 import { isForeignKeyViolation } from './constraints.ts';
+import { updateIfUnchanged } from './guard.ts';
 import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
 
 const itemRow = z.object({
@@ -87,30 +88,30 @@ export class D1ItemRepository implements ItemRepository {
     return queryAll(this.#db.prepare(sql).bind(...params), itemRow);
   }
 
-  async update(item: ItemUpdate): Promise<void> {
-    const statement = this.#db
-      .prepare(
-        `UPDATE items SET list_id = ?, title = ?, notes = ?, status = ?, assignee = ?, rank = ?,
-         updated_at = ? WHERE id = ?`,
-      )
-      .bind(
-        item.list_id,
-        item.title,
-        item.notes,
-        item.status,
-        item.assignee,
-        item.rank,
-        item.updated_at,
-        item.id,
-      );
-    let changes: number;
+  async update(item: ItemUpdate, expectedUpdatedAt: string): Promise<void> {
+    const attempt = (expected: string) =>
+      this.#db
+        .prepare(
+          `UPDATE items SET list_id = ?, title = ?, notes = ?, status = ?, assignee = ?, rank = ?,
+           updated_at = ? WHERE id = ? AND updated_at = ?`,
+        )
+        .bind(
+          item.list_id,
+          item.title,
+          item.notes,
+          item.status,
+          item.assignee,
+          item.rank,
+          item.updated_at,
+          item.id,
+          expected,
+        );
     try {
-      changes = await execute(statement);
+      await updateIfUnchanged(this.#db, 'item', item.id, expectedUpdatedAt, attempt);
     } catch (error) {
       if (isForeignKeyViolation(error)) throw missingReference(item);
       throw error;
     }
-    requireChange(changes, 'item', item.id);
   }
 
   async delete(id: number): Promise<void> {

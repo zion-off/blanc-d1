@@ -2,6 +2,7 @@ import { alreadyExists } from '../../domain/errors.ts';
 import { z } from 'zod';
 import type { List, ListRepository, ListSummary, ListUpdate, NewList } from '../../domain/list.ts';
 import { isUniqueViolation } from './constraints.ts';
+import { updateIfUnchanged } from './guard.ts';
 import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
 
 const flag = z.number().transform((value) => value !== 0);
@@ -82,18 +83,19 @@ export class D1ListRepository implements ListRepository {
     return queryAll(this.#db.prepare(SUMMARIES), listSummaryRow);
   }
 
-  async update(list: ListUpdate): Promise<void> {
-    const statement = this.#db
-      .prepare('UPDATE lists SET name = ?, assignee = ?, archived = ?, updated_at = ? WHERE id = ?')
-      .bind(list.name, list.assignee, list.archived ? 1 : 0, list.updated_at, list.id);
-    let changes: number;
+  async update(list: ListUpdate, expectedUpdatedAt: string): Promise<void> {
+    const attempt = (expected: string) =>
+      this.#db
+        .prepare(
+          'UPDATE lists SET name = ?, assignee = ?, archived = ?, updated_at = ? WHERE id = ? AND updated_at = ?',
+        )
+        .bind(list.name, list.assignee, list.archived ? 1 : 0, list.updated_at, list.id, expected);
     try {
-      changes = await execute(statement);
+      await updateIfUnchanged(this.#db, 'list', list.id, expectedUpdatedAt, attempt);
     } catch (error) {
       if (isUniqueViolation(error)) throw alreadyExists('list', list.name);
       throw error;
     }
-    requireChange(changes, 'list', list.id);
   }
 
   async delete(id: number): Promise<void> {

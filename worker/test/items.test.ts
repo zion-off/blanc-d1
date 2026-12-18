@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { createHarness, itemParams, listParams, TIME, type Harness } from './support/harness.ts';
+import {
+  createHarness,
+  type Harness,
+  itemParams,
+  itemUpdate,
+  listParams,
+  TIME,
+} from './support/harness.ts';
 
 type Row = { id: number; title: string };
 
@@ -62,9 +69,9 @@ describe('items', () => {
     const { item } = await h.ok('items.create', itemParams(listId, 'write'));
     const updatedAt = '2026-02-03T04:05:06.654321Z';
 
-    await h.ok('items.update', {
-      item: {
-        ...item,
+    await h.ok(
+      'items.update',
+      itemUpdate(item, {
         title: 'rewrite',
         notes: 'n',
         status: 'done',
@@ -72,8 +79,8 @@ describe('items', () => {
         rank: 'b0',
         created_at: '1999-01-01T00:00:00Z',
         updated_at: updatedAt,
-      },
-    });
+      }),
+    );
 
     assert.deepEqual((await h.ok('items.get', { id: item.id })).item, {
       ...item,
@@ -84,8 +91,9 @@ describe('items', () => {
       rank: 'b0',
       updated_at: updatedAt,
     });
-    assert.equal((await h.call('items.update', { item: { ...item, id: 99 } })).status, 404);
-    const badStatus = await h.call('items.update', { item: { ...item, status: 'nope' } });
+    const current = (await h.ok('items.get', { id: item.id })).item;
+    assert.equal((await h.call('items.update', itemUpdate(current, { id: 99 }))).status, 404);
+    const badStatus = await h.call('items.update', itemUpdate(current, { status: 'nope' }));
     assert.equal(badStatus.body.error.kind, 'invalid');
   });
 
@@ -93,11 +101,11 @@ describe('items', () => {
     const { item } = await h.ok('items.create', itemParams(listId, 'write'));
     const other = (await h.ok('lists.create', listParams('Home'))).list.id;
 
-    await h.ok('items.update', { item: { ...item, list_id: other } });
+    await h.ok('items.update', itemUpdate(item, { list_id: other }));
 
     assert.deepEqual(await titles({}, listId), []);
     assert.deepEqual(await titles({}, other), ['write']);
-    const missing = await h.call('items.update', { item: { ...item, list_id: 99 } });
+    const missing = await h.call('items.update', itemUpdate(item, { list_id: 99 }));
     assert.equal(missing.body.error.kind, 'invalid');
   });
 
