@@ -1,0 +1,154 @@
+package backend
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync/atomic"
+	"time"
+
+	"github.com/zion-off/blanc-d1/internal/jsonrpc"
+	"github.com/zion-off/blanc-d1/internal/worker"
+)
+
+const (
+	Name            = "d1"
+	ProtocolVersion = 1
+
+	optionURL   = "url"
+	optionToken = "token"
+
+	methodInitialize = "initialize"
+	methodShutdown   = "shutdown"
+	methodSeed       = "statuses.seed"
+)
+
+var forwarded = map[string]struct{}{
+	"lists.create": {}, "lists.get": {}, "lists.find_by_name": {}, "lists.all": {},
+	"lists.summaries": {}, "lists.update": {}, "lists.delete": {},
+	"items.create": {}, "items.get": {}, "items.by_list": {}, "items.update": {}, "items.delete": {},
+	"statuses.create": {}, "statuses.get": {}, "statuses.all": {}, "statuses.delete": {},
+}
+
+type Remote interface {
+	Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
+	Host() string
+}
+
+type Connect func(url, token string) (Remote, error)
+
+type Backend struct {
+	log     *slog.Logger
+	connect Connect
+	remote  atomic.Pointer[Remote]
+}
+
+func New(log *slog.Logger, connect Connect) *Backend {
+	return &Backend{log: log, connect: connect}
+}
+
+func (b *Backend) Handle(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	switch method {
+	case methodInitialize:
+		return b.initialize(ctx, params)
+	case methodShutdown:
+		return nil, nil
+	}
+	if _, ok := forwarded[method]; !ok {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: fmt.Sprintf("method not found: %s", method)}
+	}
+	remote := b.remote.Load()
+	if remote == nil {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeNotInitialized, Message: "initialize has not completed"}
+	}
+	return b.forward(ctx, *remote, method, params)
+}
+
+type initializeParams struct {
+	ProtocolVersion int               `json:"protocol_version"`
+	Options         map[string]string `json:"options"`
+	BuiltinStatuses json.RawMessage   `json:"builtin_statuses"`
+}
+
+func (b *Backend) initialize(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+	if b.remote.Load() != nil {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "initialize was already called"}
+	}
+	var params initializeParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid initialize parameters: " + err.Error()}
+	}
+	if params.ProtocolVersion != ProtocolVersion {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("protocol version %d is not supported; this backend speaks version %d", params.ProtocolVersion, ProtocolVersion)}
+	}
+	remote, err := b.connect(params.Options[optionURL], params.Options[optionToken])
+	if err != nil {
+		b.log.Warn("invalid store options", "error", err)
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
+	}
+	if err := b.seed(ctx, remote, params.BuiltinStatuses); err != nil {
+		return nil, err
+	}
+	if !b.remote.CompareAndSwap(nil, &remote) {
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "initialize was already called"}
+	}
+	b.log.Info("connected to the Worker", "host", remote.Host())
+	return json.Marshal(map[string]any{
+		"protocol_version": ProtocolVersion,
+		"name":             Name,
+		"capabilities":     map[string]bool{"changes": false},
+	})
+}
+
+func (b *Backend) seed(ctx context.Context, remote Remote, statuses json.RawMessage) error {
+	if len(statuses) == 0 {
+		statuses = json.RawMessage("[]")
+	}
+	body, err := json.Marshal(map[string]json.RawMessage{"statuses": statuses})
+	if err != nil {
+		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid builtin_statuses: " + err.Error()}
+	}
+	_, err = b.forward(ctx, remote, methodSeed, body)
+	return err
+}
+
+func (b *Backend) forward(ctx context.Context, remote Remote, method string, params json.RawMessage) (json.RawMessage, error) {
+	started := time.Now()
+	result, err := remote.Call(ctx, method, params)
+	if err != nil {
+		rpcErr := translate(method, err)
+		b.log.Warn("request failed", "method", method, "kind", rpcErr.Kind, "code", rpcErr.Code, "took", time.Since(started))
+		return nil, rpcErr
+	}
+	b.log.Debug("request done", "method", method, "took", time.Since(started))
+	return result, nil
+}
+
+func translate(method string, err error) *jsonrpc.Error {
+	var remoteErr *worker.Error
+	switch {
+	case errors.As(err, &remoteErr):
+		return fromWorker(method, remoteErr)
+	case errors.Is(err, context.Canceled):
+		return &jsonrpc.Error{Code: jsonrpc.CodeCancelled, Message: "request cancelled"}
+	case errors.Is(err, context.DeadlineExceeded):
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: fmt.Sprintf("%s timed out", method)}
+	default:
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: err.Error()}
+	}
+}
+
+func fromWorker(method string, err *worker.Error) *jsonrpc.Error {
+	switch err.Kind {
+	case "not_found", "already_exists", "in_use", "invalid":
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: err.Kind, Message: err.Message}
+	case "unauthorized":
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: "the Worker rejected the token; check store.d1.token"}
+	case "unknown_method":
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: fmt.Sprintf("the Worker does not know %s; deploy a matching version", method)}
+	default:
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: "the Worker failed: " + err.Message}
+	}
+}

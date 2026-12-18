@@ -6,3 +6,4 @@ dist
 infra/.terraform
 *.tfstate*
 tfplan
+bin
