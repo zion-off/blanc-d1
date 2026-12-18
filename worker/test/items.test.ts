@@ -128,6 +128,17 @@ describe('items', () => {
     assert.deepEqual(await titles({ text: 'report' }), ['Write REPORT', 'other']);
   });
 
+  it('compares assignees and search text ignoring the case of any letter', async () => {
+    await h.ok(
+      'items.create',
+      itemParams(listId, 'Read the ΟΔΥΣΣΕΥΣ chapter', { rank: 'a0', assignee: 'ZOË' }),
+    );
+    await h.ok('items.create', itemParams(listId, 'Unrelated', { rank: 'a1' }));
+
+    assert.deepEqual(await titles({ assignee: 'zoë' }), ['Read the ΟΔΥΣΣΕΥΣ chapter']);
+    assert.deepEqual(await titles({ text: 'οδυσσευς' }), ['Read the ΟΔΥΣΣΕΥΣ chapter']);
+  });
+
   it('treats percent, underscore and backslash in the search text literally', async () => {
     await h.ok('items.create', itemParams(listId, '100% done', { rank: 'a0' }));
     await h.ok('items.create', itemParams(listId, 'plain', { rank: 'a1' }));

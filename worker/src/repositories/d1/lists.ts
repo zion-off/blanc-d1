@@ -1,4 +1,5 @@
 import { alreadyExists } from '../../domain/errors.ts';
+import { foldCase } from '../../domain/fold.ts';
 import { z } from 'zod';
 import type { List, ListRepository, ListSummary, ListUpdate, NewList } from '../../domain/list.ts';
 import { isUniqueViolation } from './constraints.ts';
@@ -45,10 +46,17 @@ export class D1ListRepository implements ListRepository {
   async create(list: NewList): Promise<List> {
     const statement = this.#db
       .prepare(
-        `INSERT INTO lists (name, assignee, archived, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
+        `INSERT INTO lists (name, name_fold, assignee, archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
       )
-      .bind(list.name, list.assignee, list.archived ? 1 : 0, list.created_at, list.updated_at);
+      .bind(
+        list.name,
+        foldCase(list.name),
+        list.assignee,
+        list.archived ? 1 : 0,
+        list.created_at,
+        list.updated_at,
+      );
     try {
       return await queryOne(statement, listRow);
     } catch (error) {
@@ -68,7 +76,7 @@ export class D1ListRepository implements ListRepository {
 
   findByName(name: string): Promise<List> {
     return queryExisting(
-      this.#db.prepare(`SELECT ${COLUMNS} FROM lists WHERE name = ?`).bind(name),
+      this.#db.prepare(`SELECT ${COLUMNS} FROM lists WHERE name_fold = ?`).bind(foldCase(name)),
       listRow,
       'list',
       name,
@@ -87,9 +95,17 @@ export class D1ListRepository implements ListRepository {
     const attempt = (expected: string) =>
       this.#db
         .prepare(
-          'UPDATE lists SET name = ?, assignee = ?, archived = ?, updated_at = ? WHERE id = ? AND updated_at = ?',
+          'UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?, updated_at = ? WHERE id = ? AND updated_at = ?',
         )
-        .bind(list.name, list.assignee, list.archived ? 1 : 0, list.updated_at, list.id, expected);
+        .bind(
+          list.name,
+          foldCase(list.name),
+          list.assignee,
+          list.archived ? 1 : 0,
+          list.updated_at,
+          list.id,
+          expected,
+        );
     try {
       await updateIfUnchanged(this.#db, 'list', list.id, expectedUpdatedAt, attempt);
     } catch (error) {

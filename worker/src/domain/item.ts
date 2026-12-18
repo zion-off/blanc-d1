@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { foldCase } from './fold.ts';
 import {
   id,
   MAX_LIST_VALUES,
@@ -39,6 +40,14 @@ export const filterSchema = z.object({
   text: z.string().max(MAX_SEARCH_LENGTH).optional(),
 });
 export type ItemFilter = z.output<typeof filterSchema>;
+
+export function filterMatcher(filter: ItemFilter): (item: Item) => boolean {
+  const assignee = foldCase(filter.assignee ?? '');
+  const text = foldCase(filter.text ?? '');
+  return (item) =>
+    (assignee === '' || foldCase(item.assignee) === assignee) &&
+    (text === '' || foldCase(item.title).includes(text) || foldCase(item.notes).includes(text));
+}
 
 export interface ItemRepository {
   create(item: NewItem): Promise<Item>;

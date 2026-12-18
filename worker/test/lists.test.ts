@@ -36,6 +36,21 @@ describe('lists', () => {
     assert.equal(rename.body.error.kind, 'already_exists');
   });
 
+  it('compares names ignoring the case of any letter, not only ASCII ones', async () => {
+    const { list } = await h.ok('lists.create', listParams('Über'));
+    await h.ok('lists.create', listParams('Ärger'));
+    const { list: other } = await h.ok('lists.create', listParams('Other'));
+
+    const duplicate = await h.call('lists.create', listParams('über'));
+    const rename = await h.call('lists.update', listUpdate(other, { name: 'ärger' }));
+
+    assert.equal(duplicate.body.error.kind, 'already_exists');
+    assert.equal(rename.body.error.kind, 'already_exists');
+    for (const name of ['über', 'ÜBER', 'üBER']) {
+      assert.equal((await h.ok('lists.find_by_name', { name })).list.id, list.id);
+    }
+  });
+
   it('finds a list by name ignoring case and reports an unknown name or id', async () => {
     await h.ok('lists.create', listParams('Work'));
 
