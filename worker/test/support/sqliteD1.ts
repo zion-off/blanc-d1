@@ -15,6 +15,13 @@ export function sqliteD1(): D1Database {
     },
     first: async () => db.prepare(sql).get(...params) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...params) }),
+    exec: async () => {
+      const statement = db.prepare(sql);
+      if (statement.columns().length > 0) {
+        return { results: statement.all(...params), meta: { changes: 0 } };
+      }
+      return { results: [], meta: { changes: Number(statement.run(...params).changes) } };
+    },
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
   });
 
@@ -24,7 +31,7 @@ export function sqliteD1(): D1Database {
     db.exec('BEGIN');
     try {
       const results = [];
-      for (const statement of statements) results.push(await statement.all());
+      for (const statement of statements) results.push(await statement.exec());
       db.exec('COMMIT');
       return results;
     } catch (error) {

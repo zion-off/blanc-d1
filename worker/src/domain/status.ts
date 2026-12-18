@@ -22,5 +22,5 @@ export interface StatusRepository {
   get(key: string): Promise<Status>;
   all(): Promise<Status[]>;
   delete(key: string): Promise<void>;
-  seed(statuses: readonly Status[]): Promise<void>;
+  seed(statuses: readonly Status[]): Promise<number>;
 }
