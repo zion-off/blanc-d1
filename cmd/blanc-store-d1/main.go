@@ -41,7 +41,7 @@ func run() int {
 		StopAfter: "shutdown",
 	}
 	log.Info("started", "version", version)
-	if err := server.Serve(ctx, os.Stdin, os.Stdout); err != nil {
+	if err := server.Serve(ctx, os.Stdin, jsonrpc.NewWriter(os.Stdout)); err != nil {
 		log.Error("stopped on an error", "error", err)
 		return 1
 	}

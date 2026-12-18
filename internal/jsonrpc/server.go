@@ -20,24 +20,28 @@ type Handler interface {
 	Handle(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
 }
 
+type NotificationHandler interface {
+	HandleNotification(ctx context.Context, method string, params json.RawMessage)
+}
+
 type Server struct {
-	Handler   Handler
-	Log       *slog.Logger
-	StopAfter string
+	Handler       Handler
+	Notifications NotificationHandler
+	Log           *slog.Logger
+	StopAfter     string
 }
 
 type session struct {
 	server *Server
-	out    io.Writer
+	out    *Writer
 	ctx    context.Context
 
-	writeMu sync.Mutex
-	mu      sync.Mutex
-	active  map[string]context.CancelFunc
-	wg      sync.WaitGroup
+	mu     sync.Mutex
+	active map[string]context.CancelFunc
+	wg     sync.WaitGroup
 }
 
-func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
+func (s *Server) Serve(ctx context.Context, in io.Reader, out *Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sess := &session{server: s, out: out, ctx: ctx, active: map[string]context.CancelFunc{}}
@@ -78,7 +82,7 @@ func (sess *session) handleLine(line []byte) (stop bool) {
 
 func (sess *session) notify(req request) {
 	if req.Method != cancelMethod {
-		sess.server.Log.Debug("ignoring an unknown notification", "method", req.Method)
+		sess.dispatch(req)
 		return
 	}
 	var params struct {
@@ -95,6 +99,19 @@ func (sess *session) notify(req request) {
 		sess.server.Log.Debug("cancelling a request", "id", string(params.ID))
 		cancel()
 	}
+}
+
+func (sess *session) dispatch(req request) {
+	if sess.server.Notifications == nil {
+		sess.server.Log.Debug("ignoring an unknown notification", "method", req.Method)
+		return
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			sess.server.Log.Error("notification handler panicked", "method", req.Method, "panic", fmt.Sprint(recovered))
+		}
+	}()
+	sess.server.Notifications.HandleNotification(sess.ctx, req.Method, req.Params)
 }
 
 func (sess *session) request(req request) (stop bool) {
@@ -168,14 +185,7 @@ func (sess *session) fail(id json.RawMessage, err *Error) {
 }
 
 func (sess *session) write(message any) {
-	encoded, err := json.Marshal(message)
-	if err != nil {
-		sess.server.Log.Error("encode response failed", "error", err)
-		return
-	}
-	sess.writeMu.Lock()
-	defer sess.writeMu.Unlock()
-	if _, err := sess.out.Write(append(encoded, '\n')); err != nil {
+	if err := sess.out.write(message); err != nil {
 		sess.server.Log.Error("write response failed", "error", err)
 	}
 }
