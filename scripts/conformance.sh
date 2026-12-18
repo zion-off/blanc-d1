@@ -4,7 +4,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 check=${BLANC_STORE_CHECK:-blanc-store-check}
 backend=${BLANC_STORE_D1:-$root/bin/blanc-store-d1}
-cases=${CASES:-"lists items statuses search"}
+cases=${CASES:-"lists items statuses feed moves search folding conflicts item-rules list-order missing-status move-target duplicate-subscription builtin-reseed"}
 port=${PORT:-8791}
 
 work=$(mktemp -d)
