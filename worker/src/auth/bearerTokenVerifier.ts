@@ -13,17 +13,17 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 export class BearerTokenVerifier implements CredentialVerifier {
-  readonly #accepted: readonly string[];
+  readonly #accepted: Promise<Uint8Array[]>;
 
   constructor(accepted: readonly string[]) {
-    this.#accepted = accepted.filter((token) => token !== '');
+    this.#accepted = Promise.all(accepted.filter((token) => token !== '').map(digest));
   }
 
   async verify(presented: string): Promise<boolean> {
     const presentedDigest = await digest(presented);
     let matched = false;
-    for (const token of this.#accepted) {
-      matched = sameBytes(presentedDigest, await digest(token)) || matched;
+    for (const accepted of await this.#accepted) {
+      matched = sameBytes(presentedDigest, accepted) || matched;
     }
     return matched;
   }
