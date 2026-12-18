@@ -18,14 +18,14 @@ function countingBatches(db: D1Database): { db: D1Database; batches: () => numbe
 }
 
 describe('D1SchemaMigrator', () => {
-  it('creates the tables in two round trips and then needs one to check them', async () => {
+  it('creates the tables in three round trips and then needs one to check them', async () => {
     const counted = countingBatches(sqliteD1());
 
     await new D1SchemaMigrator(counted.db).ensure();
-    assert.equal(counted.batches(), 2);
+    assert.equal(counted.batches(), 3);
 
     await new D1SchemaMigrator(counted.db).ensure();
-    assert.equal(counted.batches(), 3);
+    assert.equal(counted.batches(), 4);
   });
 
   it('can run twice at the same time against one database', async () => {
