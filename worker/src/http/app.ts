@@ -8,6 +8,7 @@ import { itemMethods } from './rpc/methods/items.ts';
 import { listMethods } from './rpc/methods/lists.ts';
 import { statusMethods } from './rpc/methods/statuses.ts';
 import { rpcRoutes } from './rpc/routes.ts';
+import { changeRoutes } from './routes/changes.ts';
 import { healthRoutes } from './routes/health.ts';
 
 export function createApp(containerFor: (env: Bindings) => Container): Hono<AppEnv> {
@@ -16,6 +17,7 @@ export function createApp(containerFor: (env: Bindings) => Container): Hono<AppE
   app.use('/v1/*', withContainer(containerFor));
   app.use('/v1/*', requireToken);
   app.route('/v1/health', healthRoutes);
+  app.route('/v1/changes', changeRoutes);
   app.route('/v1', rpcRoutes([...listMethods, ...itemMethods, ...statusMethods]));
 
   app.notFound((c) => c.json({ error: { kind: 'not_found', message: 'Not found' } }, 404));

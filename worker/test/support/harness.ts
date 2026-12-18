@@ -4,6 +4,7 @@ import { buildContainer } from '../../src/container.ts';
 import type { Bindings } from '../../src/env.ts';
 import type { AppEnv } from '../../src/http/env.ts';
 import { createApp } from '../../src/http/app.ts';
+import type { ChangeAnnouncer, SubscriberGateway } from '../../src/domain/feed.ts';
 import { HealthService } from '../../src/services/health.ts';
 import { sqliteD1 } from './sqliteD1.ts';
 
@@ -19,7 +20,24 @@ export const BUILTIN_STATUSES = [
 
 export type Reply = { status: number; body: any };
 
+export class RecordingFeed implements ChangeAnnouncer, SubscriberGateway {
+  announcements = 0;
+  accepted: Request[] = [];
+  failAnnouncements = false;
+
+  async announce(): Promise<void> {
+    this.announcements++;
+    if (this.failAnnouncements) throw new Error('feed unavailable');
+  }
+
+  async accept(request: Request): Promise<Response> {
+    this.accepted.push(request);
+    return new Response('accepted');
+  }
+}
+
 export type Harness = {
+  feed: RecordingFeed;
   app: Hono<AppEnv>;
   db: D1Database;
   request(path: string, init?: RequestInit): Promise<Response>;
@@ -29,12 +47,25 @@ export type Harness = {
 
 export async function createHarness(options: { health?: HealthService } = {}): Promise<Harness> {
   const db = sqliteD1();
-  const container = buildContainer(db, new BearerTokenVerifier([TOKEN]));
+  const feed = new RecordingFeed();
+  const container = buildContainer(db, new BearerTokenVerifier([TOKEN]), {
+    announcer: feed,
+    subscribers: feed,
+  });
   if (options.health !== undefined) container.health = options.health;
   const app = createApp(() => container);
 
-  const request = async (path: string, init: RequestInit = {}) =>
-    app.request(path, init, {} as Bindings);
+  const pending: Promise<unknown>[] = [];
+  const executionCtx = {
+    waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+    passThroughOnException: () => {},
+  } as unknown as ExecutionContext;
+
+  const request = async (path: string, init: RequestInit = {}) => {
+    const response = await app.request(path, init, {} as Bindings, executionCtx);
+    await Promise.all(pending.splice(0));
+    return response;
+  };
 
   const call = async (method: string, params: unknown = {}): Promise<Reply> => {
     const response = await request(`/v1/${method}`, {
@@ -54,7 +85,7 @@ export async function createHarness(options: { health?: HealthService } = {}): P
   };
 
   await ok('statuses.seed', { statuses: BUILTIN_STATUSES });
-  return { app, db, request, call, ok };
+  return { app, db, feed, request, call, ok };
 }
 
 export function listParams(name: string, extra: Record<string, unknown> = {}) {

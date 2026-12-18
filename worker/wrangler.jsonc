@@ -4,5 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-09-01",
   "d1_databases": [{ "binding": "DB", "database_name": "blanc-d1" }],
+  "durable_objects": { "bindings": [{ "name": "FEED", "class_name": "ChangeFeed" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChangeFeed"] }],
   "observability": { "enabled": true },
 }

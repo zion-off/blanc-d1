@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import {
+  BUILTIN_STATUSES,
+  createHarness,
+  itemParams,
+  listParams,
+  TOKEN,
+  type Harness,
+} from './support/harness.ts';
+
+describe('announcing changes', () => {
+  let h: Harness;
+
+  beforeEach(async () => {
+    h = await createHarness();
+    h.feed.announcements = 0;
+  });
+
+  it('announces after every method that writes', async () => {
+    const { list } = await h.ok('lists.create', listParams('Work'));
+    const { item } = await h.ok('items.create', itemParams(list.id, 'Write'));
+    await h.ok('items.update', { item: { ...item, status: 'done' } });
+    await h.ok('items.delete', { id: item.id });
+    await h.ok('lists.update', { list: { ...list, name: 'Office' } });
+    await h.ok('lists.delete', { id: list.id });
+    await h.ok('statuses.create', { status: { key: 'later', name: 'Later', category: 'open' } });
+    await h.ok('statuses.delete', { key: 'later' });
+    await h.ok('statuses.seed', { statuses: BUILTIN_STATUSES });
+
+    assert.equal(h.feed.announcements, 9);
+  });
+
+  it('does not announce after reads', async () => {
+    const { list } = await h.ok('lists.create', listParams('Work'));
+    h.feed.announcements = 0;
+
+    await h.ok('lists.get', { id: list.id });
+    await h.ok('lists.all');
+    await h.ok('lists.summaries');
+    await h.ok('lists.find_by_name', { name: 'Work' });
+    await h.ok('items.by_list', { list_id: list.id });
+    await h.ok('statuses.all');
+    await h.request('/v1/health', { headers: { Authorization: `Bearer ${TOKEN}` } });
+
+    assert.equal(h.feed.announcements, 0);
+  });
+
+  it('does not announce when a write is refused', async () => {
+    await h.ok('lists.create', listParams('Work'));
+    h.feed.announcements = 0;
+
+    const duplicate = await h.call('lists.create', listParams('work'));
+
+    assert.equal(duplicate.status, 409);
+    assert.equal(h.feed.announcements, 0);
+  });
+
+  it('still answers the write when the feed cannot be told', async () => {
+    h.feed.failAnnouncements = true;
+
+    const reply = await h.call('lists.create', listParams('Work'));
+
+    assert.equal(reply.status, 200);
+    assert.equal(reply.body.list.name, 'Work');
+  });
+});
+
+describe('subscribing to changes', () => {
+  let h: Harness;
+
+  beforeEach(async () => {
+    h = await createHarness();
+  });
+
+  const subscribe = (headers: Record<string, string>) =>
+    h.request('/v1/changes', { headers: { Authorization: `Bearer ${TOKEN}`, ...headers } });
+
+  it('hands a WebSocket upgrade to the feed', async () => {
+    const response = await subscribe({ Upgrade: 'websocket' });
+
+    assert.equal(response.status, 200);
+    assert.equal(h.feed.accepted.length, 1);
+  });
+
+  it('asks for an upgrade when the request is not one', async () => {
+    const response = await subscribe({});
+
+    assert.equal(response.status, 426);
+    assert.deepEqual(await response.json(), {
+      error: { kind: 'upgrade_required', message: 'a WebSocket upgrade is required' },
+    });
+    assert.equal(h.feed.accepted.length, 0);
+  });
+
+  it('requires the token', async () => {
+    const response = await h.request('/v1/changes', { headers: { Upgrade: 'websocket' } });
+
+    assert.equal(response.status, 401);
+    assert.equal(h.feed.accepted.length, 0);
+  });
+});
