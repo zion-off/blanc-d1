@@ -15,6 +15,11 @@ export function withContainer(
   };
 }
 
+export const withSchema: MiddlewareHandler<AppEnv> = async (c, next) => {
+  await c.get('container').schema.ensure();
+  await next();
+};
+
 function reject(c: Context<AppEnv>, reason: string): never {
   console.warn('request rejected', {
     method: c.req.method,

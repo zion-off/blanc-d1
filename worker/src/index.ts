@@ -1,7 +1,8 @@
 import { createContainer } from './container.ts';
 import type { Bindings } from './env.ts';
 import { createApp } from './http/app.ts';
+import { memoizeByEnv } from './memoizeByEnv.ts';
 
 export default {
-  fetch: createApp(createContainer).fetch,
+  fetch: createApp(memoizeByEnv(createContainer)).fetch,
 } satisfies ExportedHandler<Bindings>;

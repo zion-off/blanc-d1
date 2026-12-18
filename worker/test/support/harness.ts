@@ -1,0 +1,58 @@
+import type { Hono } from 'hono';
+import { BearerTokenVerifier } from '../../src/auth/bearerTokenVerifier.ts';
+import { buildContainer } from '../../src/container.ts';
+import type { Bindings } from '../../src/env.ts';
+import type { AppEnv } from '../../src/http/env.ts';
+import { createApp } from '../../src/http/app.ts';
+import { HealthService } from '../../src/services/health.ts';
+import { sqliteD1 } from './sqliteD1.ts';
+
+export const TOKEN = 't'.repeat(32);
+
+export const TIME = '2026-01-02T03:04:05.123456Z';
+
+export const BUILTIN_STATUSES = [
+  { key: 'todo', name: 'To do', category: 'open', builtin: true, position: 0 },
+  { key: 'in-progress', name: 'In progress', category: 'active', builtin: true, position: 1 },
+  { key: 'done', name: 'Done', category: 'closed', builtin: true, position: 2 },
+];
+
+export type Reply = { status: number; body: any };
+
+export type Harness = {
+  app: Hono<AppEnv>;
+  db: D1Database;
+  request(path: string, init?: RequestInit): Promise<Response>;
+  call(method: string, params?: unknown): Promise<Reply>;
+  ok(method: string, params?: unknown): Promise<any>;
+};
+
+export async function createHarness(options: { health?: HealthService } = {}): Promise<Harness> {
+  const db = sqliteD1();
+  const container = buildContainer(db, new BearerTokenVerifier([TOKEN]));
+  if (options.health !== undefined) container.health = options.health;
+  const app = createApp(() => container);
+
+  const request = async (path: string, init: RequestInit = {}) =>
+    app.request(path, init, {} as Bindings);
+
+  const call = async (method: string, params: unknown = {}): Promise<Reply> => {
+    const response = await request(`/v1/${method}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  const ok = async (method: string, params: unknown = {}) => {
+    const reply = await call(method, params);
+    if (reply.status !== 200) {
+      throw new Error(`${method} answered ${reply.status}: ${JSON.stringify(reply.body)}`);
+    }
+    return reply.body;
+  };
+
+  await ok('statuses.seed', { statuses: BUILTIN_STATUSES });
+  return { app, db, request, call, ok };
+}
