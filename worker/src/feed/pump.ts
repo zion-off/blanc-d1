@@ -2,18 +2,23 @@ import type { Change, ChangeLog } from '../domain/change.ts';
 
 export const BATCH_SIZE = 500;
 
-export type Deliver = (changes: readonly Change[]) => void;
+export interface Audience {
+  size(): number;
+  deliver(changes: readonly Change[]): void;
+}
+
+const EVERYTHING = Number.MAX_SAFE_INTEGER;
 
 export class ChangePump {
   readonly #log: ChangeLog;
-  readonly #deliver: Deliver;
+  readonly #audience: Audience;
   #cursor = 0;
   #running: Promise<void> | null = null;
   #again = false;
 
-  constructor(log: ChangeLog, deliver: Deliver) {
+  constructor(log: ChangeLog, audience: Audience) {
     this.#log = log;
-    this.#deliver = deliver;
+    this.#audience = audience;
   }
 
   poke(): Promise<void> {
@@ -29,14 +34,19 @@ export class ChangePump {
   }
 
   async #drain(): Promise<void> {
-    let full: boolean;
+    let full = false;
     do {
       this.#again = false;
+      if (this.#audience.size() === 0) {
+        full = false;
+        await this.#log.discardThrough(EVERYTHING);
+        continue;
+      }
       const batch = await this.#log.after(this.#cursor, BATCH_SIZE);
       full = batch.length === BATCH_SIZE;
       const last = batch.at(-1);
       if (last === undefined) continue;
-      this.#deliver(batch.map(({ change }) => change));
+      this.#audience.deliver(batch.map(({ change }) => change));
       this.#cursor = last.seq;
       await this.#log.discardThrough(last.seq);
       console.debug('changes relayed', { count: batch.length, through: last.seq });

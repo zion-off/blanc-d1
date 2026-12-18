@@ -16,9 +16,10 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
 
   constructor(ctx: DurableObjectState, env: FeedEnv) {
     super(ctx, env);
-    this.#pump = new ChangePump(new D1ChangeLog(env.DB), (changes) =>
-      fanOut(this.#peers(), changes),
-    );
+    this.#pump = new ChangePump(new D1ChangeLog(env.DB), {
+      size: () => this.ctx.getWebSockets().length,
+      deliver: (changes) => fanOut(this.#peers(), changes),
+    });
   }
 
   async poke(): Promise<void> {
