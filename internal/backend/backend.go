@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/zion-off/blanc-d1/internal/feed"
 	"github.com/zion-off/blanc-d1/internal/jsonrpc"
 	"github.com/zion-off/blanc-d1/internal/worker"
 )
@@ -23,6 +24,10 @@ const (
 	methodInitialize = "initialize"
 	methodShutdown   = "shutdown"
 	methodSeed       = "statuses.seed"
+
+	methodSubscribe   = "changes.subscribe"
+	methodUnsubscribe = "changes.unsubscribe"
+	methodWatch       = "changes.watch"
 )
 
 var forwarded = map[string]struct{}{
@@ -33,20 +38,33 @@ var forwarded = map[string]struct{}{
 }
 
 type Remote interface {
+	feed.Dialer
 	Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
 	Host() string
 }
 
 type Connect func(url, token string) (Remote, error)
 
-type Backend struct {
-	log     *slog.Logger
-	connect Connect
-	remote  atomic.Pointer[Remote]
+type connection struct {
+	remote Remote
+	hub    *feed.Hub
 }
 
-func New(log *slog.Logger, connect Connect) *Backend {
-	return &Backend{log: log, connect: connect}
+type Backend struct {
+	log      *slog.Logger
+	connect  Connect
+	notifier feed.Notifier
+	conn     atomic.Pointer[connection]
+}
+
+func New(log *slog.Logger, connect Connect, notifier feed.Notifier) *Backend {
+	return &Backend{log: log, connect: connect, notifier: notifier}
+}
+
+func (b *Backend) Close() {
+	if conn := b.conn.Load(); conn != nil {
+		conn.hub.Close()
+	}
 }
 
 func (b *Backend) Handle(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
@@ -54,16 +72,24 @@ func (b *Backend) Handle(ctx context.Context, method string, params json.RawMess
 	case methodInitialize:
 		return b.initialize(ctx, params)
 	case methodShutdown:
+		b.Close()
 		return nil, nil
 	}
-	if _, ok := forwarded[method]; !ok {
+	_, isForwarded := forwarded[method]
+	if !isForwarded && method != methodSubscribe && method != methodUnsubscribe {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: fmt.Sprintf("method not found: %s", method)}
 	}
-	remote := b.remote.Load()
-	if remote == nil {
+	conn := b.conn.Load()
+	if conn == nil {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeNotInitialized, Message: "initialize has not completed"}
 	}
-	return b.forward(ctx, *remote, method, params)
+	switch method {
+	case methodSubscribe:
+		return b.subscribe(ctx, conn.hub, params)
+	case methodUnsubscribe:
+		return b.unsubscribe(conn.hub, params)
+	}
+	return b.forward(ctx, conn.remote, method, params)
 }
 
 type initializeParams struct {
@@ -73,7 +99,7 @@ type initializeParams struct {
 }
 
 func (b *Backend) initialize(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-	if b.remote.Load() != nil {
+	if b.conn.Load() != nil {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "initialize was already called"}
 	}
 	var params initializeParams
@@ -91,14 +117,16 @@ func (b *Backend) initialize(ctx context.Context, raw json.RawMessage) (json.Raw
 	if err := b.seed(ctx, remote, params.BuiltinStatuses); err != nil {
 		return nil, err
 	}
-	if !b.remote.CompareAndSwap(nil, &remote) {
+	hub := feed.NewHub(b.log, remote, b.notifier, feed.DefaultBackoff)
+	if !b.conn.CompareAndSwap(nil, &connection{remote: remote, hub: hub}) {
+		hub.Close()
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "initialize was already called"}
 	}
 	b.log.Info("connected to the Worker", "host", remote.Host())
 	return json.Marshal(map[string]any{
 		"protocol_version": ProtocolVersion,
 		"name":             Name,
-		"capabilities":     map[string]bool{"changes": false},
+		"capabilities":     map[string]bool{"changes": true},
 	})
 }
 

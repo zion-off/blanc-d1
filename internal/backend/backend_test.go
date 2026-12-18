@@ -9,8 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/zion-off/blanc-d1/internal/backend"
+	"github.com/zion-off/blanc-d1/internal/feed"
 	"github.com/zion-off/blanc-d1/internal/jsonrpc"
 	"github.com/zion-off/blanc-d1/internal/worker"
 )
@@ -22,12 +24,70 @@ type call struct {
 	params string
 }
 
+type fakeSocket struct {
+	incoming chan []byte
+	written  chan []byte
+	closed   chan struct{}
+	once     sync.Once
+}
+
+func newFakeSocket() *fakeSocket {
+	return &fakeSocket{incoming: make(chan []byte, 8), written: make(chan []byte, 8), closed: make(chan struct{})}
+}
+
+func (s *fakeSocket) Read(ctx context.Context) ([]byte, error) {
+	select {
+	case payload := <-s.incoming:
+		return payload, nil
+	case <-s.closed:
+		return nil, errors.New("closed")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *fakeSocket) Write(_ context.Context, payload []byte) error {
+	s.written <- payload
+	return nil
+}
+
+func (s *fakeSocket) Close() error {
+	s.once.Do(func() { close(s.closed) })
+	return nil
+}
+
 type fakeRemote struct {
-	mu     sync.Mutex
-	calls  []call
-	result string
-	err    error
-	failOn string
+	mu      sync.Mutex
+	calls   []call
+	result  string
+	err     error
+	failOn  string
+	dialErr error
+	sockets []*fakeSocket
+}
+
+func (f *fakeRemote) Dial(context.Context) (feed.Conn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.dialErr != nil {
+		return nil, f.dialErr
+	}
+	socket := newFakeSocket()
+	f.sockets = append(f.sockets, socket)
+	return socket, nil
+}
+
+type notified struct {
+	method string
+	params string
+}
+
+type fakeNotifier struct{ sent chan notified }
+
+func (n fakeNotifier) Notify(method string, params any) error {
+	encoded, _ := json.Marshal(params)
+	n.sent <- notified{method, string(encoded)}
+	return nil
 }
 
 func (f *fakeRemote) Host() string { return "worker.example" }
@@ -45,13 +105,14 @@ func (f *fakeRemote) Call(_ context.Context, method string, params json.RawMessa
 type fixture struct {
 	backend *backend.Backend
 	remote  *fakeRemote
+	sent    chan notified
 	logs    *bytes.Buffer
 	url     string
 	token   string
 }
 
 func newFixture() *fixture {
-	f := &fixture{remote: &fakeRemote{result: `{"ok":true}`}, logs: &bytes.Buffer{}}
+	f := &fixture{remote: &fakeRemote{result: `{"ok":true}`}, logs: &bytes.Buffer{}, sent: make(chan notified, 8)}
 	log := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	f.backend = backend.New(log, func(url, token string) (backend.Remote, error) {
 		f.url, f.token = url, token
@@ -59,7 +120,7 @@ func newFixture() *fixture {
 			return nil, errors.New("store.d1.url must be set")
 		}
 		return f.remote, nil
-	})
+	}, fakeNotifier{f.sent})
 	return f
 }
 
@@ -81,7 +142,7 @@ func rpcError(t *testing.T, err error) *jsonrpc.Error {
 	return rpc
 }
 
-func TestInitializeConnectsSeedsTheBuiltinStatusesAndReportsNoChangeFeed(t *testing.T) {
+func TestInitializeConnectsSeedsTheBuiltinStatusesAndReportsTheChangeFeed(t *testing.T) {
 	f := newFixture()
 
 	result, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(initParams))
@@ -97,7 +158,7 @@ func TestInitializeConnectsSeedsTheBuiltinStatusesAndReportsNoChangeFeed(t *test
 	if err := json.Unmarshal(result, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.ProtocolVersion != 1 || reply.Name != "d1" || reply.Capabilities["changes"] {
+	if reply.ProtocolVersion != 1 || reply.Name != "d1" || !reply.Capabilities["changes"] {
 		t.Errorf("reply = %+v", reply)
 	}
 	if f.url != "https://worker.example" || f.token != secret {
@@ -197,11 +258,11 @@ func TestEveryStoreMethodIsForwardedWithItsParametersAndResultUntouched(t *testi
 	}
 }
 
-func TestUnknownMethodsAndChangeMethodsAreNotFound(t *testing.T) {
+func TestUnknownMethodsAndInternalOnesAreNotFound(t *testing.T) {
 	f := newFixture()
 	f.initialize(t)
 
-	for _, method := range []string{"lists.explode", "changes.subscribe", "statuses.seed", ""} {
+	for _, method := range []string{"lists.explode", "changes.watch", "statuses.seed", ""} {
 		_, err := f.backend.Handle(context.Background(), method, nil)
 
 		if got := rpcError(t, err); got.Code != jsonrpc.CodeMethodNotFound {
@@ -271,5 +332,125 @@ func TestLogsNameTheMethodAndOutcomeButNeverTheTokenOrTheParameters(t *testing.T
 	}
 	if !strings.Contains(logs, "method=items.create") || !strings.Contains(logs, "kind=not_found") {
 		t.Errorf("the log should name the method and kind:\n%s", logs)
+	}
+}
+
+func subscribeParams(id string) json.RawMessage {
+	return json.RawMessage(`{"subscription_id":"` + id + `"}`)
+}
+
+func TestSubscribeOpensTheFeedAndRepliesWithTheID(t *testing.T) {
+	f := newFixture()
+	f.initialize(t)
+
+	result, err := f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+
+	if err != nil || string(result) != `{"subscription_id":"sub-1"}` {
+		t.Fatalf("result %q, err %v", result, err)
+	}
+	f.remote.sockets[0].incoming <- []byte(`{"entity":"list","op":"created","list_id":1,"ref":"1"}`)
+	got := <-f.sent
+	want := `{"subscription_id":"sub-1","change":{"entity":"list","op":"created","list_id":1,"ref":"1"}}`
+	if got.method != "changes.event" || got.params != want {
+		t.Errorf("notification = %+v", got)
+	}
+}
+
+func TestWatchPassesTheScopeToTheWorker(t *testing.T) {
+	f := newFixture()
+	f.initialize(t)
+	f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+
+	f.backend.HandleNotification(context.Background(), "changes.watch",
+		json.RawMessage(`{"subscription_id":"sub-1","scope":{"all_lists":false,"list_ids":[3]}}`))
+
+	if got := string(<-f.remote.sockets[0].written); got != `{"all_lists":false,"list_ids":[3]}` {
+		t.Errorf("scope sent = %s", got)
+	}
+}
+
+func TestOtherNotificationsAndBrokenWatchesAreIgnored(t *testing.T) {
+	f := newFixture()
+	f.backend.HandleNotification(context.Background(), "changes.watch", json.RawMessage(`{}`))
+	f.initialize(t)
+
+	f.backend.HandleNotification(context.Background(), "changes.other", nil)
+	f.backend.HandleNotification(context.Background(), "changes.watch", json.RawMessage(`[`))
+	f.backend.HandleNotification(context.Background(), "changes.watch", json.RawMessage(`{"subscription_id":"nobody","scope":{}}`))
+}
+
+func TestUnsubscribeClosesTheFeedAndForgetsTheID(t *testing.T) {
+	f := newFixture()
+	f.initialize(t)
+	f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+
+	result, err := f.backend.Handle(context.Background(), "changes.unsubscribe", subscribeParams("sub-1"))
+
+	if err != nil || result != nil {
+		t.Fatalf("result %q, err %v", result, err)
+	}
+	<-f.remote.sockets[0].closed
+	if _, err := f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1")); err != nil {
+		t.Errorf("the id was not freed: %v", err)
+	}
+	_, err = f.backend.Handle(context.Background(), "changes.unsubscribe", subscribeParams("nobody"))
+	if got := rpcError(t, err); got.Kind != "not_found" {
+		t.Errorf("unknown id: err = %+v", got)
+	}
+}
+
+func TestSubscribeRefusesADuplicateAndAMissingID(t *testing.T) {
+	f := newFixture()
+	f.initialize(t)
+	f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+
+	_, err := f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+	if got := rpcError(t, err); got.Kind != "already_exists" {
+		t.Errorf("duplicate: err = %+v", got)
+	}
+	_, err = f.backend.Handle(context.Background(), "changes.subscribe", json.RawMessage(`{}`))
+	if got := rpcError(t, err); got.Code != jsonrpc.CodeInvalidParams {
+		t.Errorf("missing id: err = %+v", got)
+	}
+	_, err = f.backend.Handle(context.Background(), "changes.unsubscribe", json.RawMessage(`{}`))
+	if got := rpcError(t, err); got.Code != jsonrpc.CodeInvalidParams {
+		t.Errorf("unsubscribe without id: err = %+v", got)
+	}
+}
+
+func TestSubscribeBeforeInitializeIsRefused(t *testing.T) {
+	f := newFixture()
+
+	_, err := f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+
+	if got := rpcError(t, err); got.Code != jsonrpc.CodeNotInitialized {
+		t.Errorf("err = %+v", got)
+	}
+}
+
+func TestSubscribeExplainsARejectedToken(t *testing.T) {
+	f := newFixture()
+	f.initialize(t)
+	f.remote.dialErr = &worker.Error{Kind: "unauthorized", Message: "Unauthorized"}
+
+	_, err := f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+
+	got := rpcError(t, err)
+	if got.Kind != "internal" || !strings.Contains(got.Message, "store.d1.token") {
+		t.Errorf("err = %+v", got)
+	}
+}
+
+func TestShutdownClosesEveryFeed(t *testing.T) {
+	f := newFixture()
+	f.initialize(t)
+	f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+
+	f.backend.Handle(context.Background(), "shutdown", nil)
+
+	select {
+	case <-f.remote.sockets[0].closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the feed stayed open after shutdown")
 	}
 }
