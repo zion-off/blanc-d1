@@ -35,13 +35,17 @@ func run() int {
 		}
 		return client, nil
 	}
+	out := jsonrpc.NewWriter(os.Stdout)
+	store := backend.New(log, connect, out)
+	defer store.Close()
 	server := jsonrpc.Server{
-		Handler:   backend.New(log, connect),
-		Log:       log,
-		StopAfter: "shutdown",
+		Handler:       store,
+		Notifications: store,
+		Log:           log,
+		StopAfter:     "shutdown",
 	}
 	log.Info("started", "version", version)
-	if err := server.Serve(ctx, os.Stdin, jsonrpc.NewWriter(os.Stdout)); err != nil {
+	if err := server.Serve(ctx, os.Stdin, out); err != nil {
 		log.Error("stopped on an error", "error", err)
 		return 1
 	}
