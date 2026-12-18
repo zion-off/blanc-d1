@@ -2,7 +2,7 @@
 
 A [blanc](https://github.com/zion-off/blanc) store backend that keeps lists in Cloudflare D1, so the same data shows up on every machine. When one running view changes something, the others update without polling.
 
-> In development. The Worker authenticates requests, serves the store methods for lists, items and statuses, and has a health endpoint. The change feed and the `blanc-store-d1` program that blanc starts are not built yet.
+> In development. The Worker authenticates requests, serves the store methods for lists, items and statuses, and has a health endpoint. The `blanc-store-d1` program that blanc starts is built and passes blanc's conformance suite for lists, items, statuses and search. The change feed is not built yet, so a running view does not update when another machine changes the data.
 
 ## How it will work
 
@@ -37,11 +37,33 @@ A failure has the body `{ "error": { "kind": "...", "message": "..." } }`.
 
 The tables are created on the first request, and an isolate that has applied the schema does not check it again.
 
+## Using it with blanc
+
+`blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) on standard input and output into HTTPS calls to the Worker. Build it and put it on `PATH`:
+
+```sh
+go install github.com/zion-off/blanc-d1/cmd/blanc-store-d1@latest
+```
+
+Then select the backend in blanc's configuration, with the address of the Worker and the token it was deployed with:
+
+```toml
+backend = "d1"
+
+[store.d1]
+url = "https://blanc-d1.example.workers.dev"
+token = "..."
+```
+
+The options can also come from `BLANC_STORE_URL` and `BLANC_STORE_TOKEN`. The address must use `https`, because the token is sent with every request. The program logs to standard error, which blanc writes to its own log, and never logs the token or the data in a request.
+
 ## Layout
 
 | Path | What is in it |
 | --- | --- |
 | `worker/` | The Cloudflare Worker, in TypeScript. |
+| `cmd/blanc-store-d1`, `internal/` | The Go program that blanc starts. |
+| `scripts/conformance.sh` | Runs blanc's conformance suite against the program and a local Worker. |
 | `infra/` | The Terraform that deploys the Worker and its D1 database. |
 | `.github/workflows/` | `ci` checks every pull request. `deploy` builds the Worker and applies the Terraform on a push to `main`. |
 
@@ -64,4 +86,13 @@ To run the Worker locally against a local D1, copy `.dev.vars.example` to `.dev.
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/v1/health
+```
+
+The Go program has its own tests, and a script checks the whole chain with blanc's conformance suite. It starts a fresh local Worker for every case, so it needs the dependencies of `worker/` installed and the `blanc-store-check` tool from the blanc repository:
+
+```sh
+go test ./...
+go install github.com/zion-off/blanc/cmd/blanc-store-check@latest
+go build -o bin/blanc-store-d1 ./cmd/blanc-store-d1
+./scripts/conformance.sh
 ```
