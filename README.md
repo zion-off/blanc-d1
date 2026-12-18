@@ -2,9 +2,7 @@
 
 A [blanc](https://github.com/zion-off/blanc) store backend that keeps lists in Cloudflare D1, so the same data shows up on every machine. When one running view changes something, the others update without polling.
 
-> In development. The Worker authenticates requests, serves the store methods for lists, items and statuses, and has a health endpoint. The `blanc-store-d1` program that blanc starts is built and passes blanc's conformance suite for lists, items, statuses and search. The change feed is not built yet, so a running view does not update when another machine changes the data.
-
-## How it will work
+## How it works
 
 ```
 blanc (CLI or TUI) → blanc-store-d1 → HTTPS → Worker → D1
@@ -37,6 +35,12 @@ A failure has the body `{ "error": { "kind": "...", "message": "..." } }`.
 
 The tables are created on the first request, and an isolate that has applied the schema does not check it again.
 
+## Change feed
+
+`GET /v1/changes` with `Upgrade: websocket` and the bearer token opens a feed. The client sends its scope as a JSON text message, `{"all_lists": false, "list_ids": [1, 2]}`, whenever it changes (at most 100 list ids). The Worker sends one text message per change, `{"entity": "item", "op": "updated", "list_id": 1, "ref": "7"}`, where `entity` is `list`, `item` or `status` and `op` is `created`, `updated` or `deleted`. A new connection has an empty scope. Changes to lists and statuses always arrive, and changes to items arrive only for the lists in the scope, or for every list when `all_lists` is true. A scope the Worker cannot read closes the connection.
+
+Triggers record every change in the `changes` table in the same transaction as the write. After the response is sent, the write tells one Durable Object, which reads the recorded changes, passes them on to the connected clients and deletes them. The feed does not replay: a client hears what is committed after it connects, and reloads after it reconnects. A change can arrive twice when the Durable Object restarts while delivering. `blanc-store-d1` reconnects with a growing delay and sends blanc a `resync` after each reconnect.
+
 ## Using it with blanc
 
 `blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) on standard input and output into HTTPS calls to the Worker. Build it and put it on `PATH`:
@@ -62,12 +66,12 @@ The options can also come from `BLANC_STORE_URL` and `BLANC_STORE_TOKEN`. The ad
 | Path | What is in it |
 | --- | --- |
 | `worker/` | The Cloudflare Worker, in TypeScript. |
-| `cmd/blanc-store-d1`, `internal/` | The Go program that blanc starts. |
+| `cmd/blanc-store-d1`, `internal/` | The Go program that blanc starts. `jsonrpc` serves the protocol, `worker` calls the Worker, `feed` keeps the change feed connections and `backend` ties them together. |
 | `scripts/conformance.sh` | Runs blanc's conformance suite against the program and a local Worker. |
 | `infra/` | The Terraform that deploys the Worker and its D1 database. |
 | `.github/workflows/` | `ci` checks every pull request. `deploy` builds the Worker and applies the Terraform on a push to `main`. |
 
-Inside `worker/src`, `http/` holds the routes and middleware, `services/` the application logic, `repositories/` the D1 access and `auth/` the credential check. Services depend on interfaces, and `container.ts` is the only place that wires them to D1.
+Inside `worker/src`, `http/` holds the routes and middleware, `services/` the application logic, `repositories/` the D1 access, `feed/` the change feed and `auth/` the credential check. Services depend on interfaces, and `container.ts` is the only place that wires them to D1.
 
 ## Development
 
