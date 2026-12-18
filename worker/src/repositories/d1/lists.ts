@@ -1,0 +1,103 @@
+import { alreadyExists } from '../../domain/errors.ts';
+import { z } from 'zod';
+import type { List, ListRepository, ListSummary, ListUpdate, NewList } from '../../domain/list.ts';
+import { isUniqueViolation } from './constraints.ts';
+import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
+
+const flag = z.number().transform((value) => value !== 0);
+
+const listRow = z.object({
+  id: z.number(),
+  name: z.string(),
+  assignee: z.string(),
+  archived: flag,
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+const listSummaryRow = listRow.extend({
+  open: z.number(),
+  active: z.number(),
+  closed: z.number(),
+});
+
+const COLUMNS = 'id, name, assignee, archived, created_at, updated_at';
+
+const SUMMARIES = `
+SELECT l.id, l.name, l.assignee, l.archived, l.created_at, l.updated_at,
+       COALESCE(SUM(s.category = 'open'), 0) AS open,
+       COALESCE(SUM(s.category = 'active'), 0) AS active,
+       COALESCE(SUM(s.category = 'closed'), 0) AS closed
+FROM lists l
+LEFT JOIN items i ON i.list_id = l.id
+LEFT JOIN statuses s ON s.key = i.status
+GROUP BY l.id
+ORDER BY l.id`;
+
+export class D1ListRepository implements ListRepository {
+  readonly #db: D1Database;
+
+  constructor(db: D1Database) {
+    this.#db = db;
+  }
+
+  async create(list: NewList): Promise<List> {
+    const statement = this.#db
+      .prepare(
+        `INSERT INTO lists (name, assignee, archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
+      )
+      .bind(list.name, list.assignee, list.archived ? 1 : 0, list.created_at, list.updated_at);
+    try {
+      return await queryOne(statement, listRow);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw alreadyExists('list', list.name);
+      throw error;
+    }
+  }
+
+  async get(id: number): Promise<List> {
+    return queryExisting(
+      this.#db.prepare(`SELECT ${COLUMNS} FROM lists WHERE id = ?`).bind(id),
+      listRow,
+      'list',
+      id,
+    );
+  }
+
+  findByName(name: string): Promise<List> {
+    return queryExisting(
+      this.#db.prepare(`SELECT ${COLUMNS} FROM lists WHERE name = ?`).bind(name),
+      listRow,
+      'list',
+      name,
+    );
+  }
+
+  all(): Promise<List[]> {
+    return queryAll(this.#db.prepare(`SELECT ${COLUMNS} FROM lists ORDER BY id`), listRow);
+  }
+
+  summaries(): Promise<ListSummary[]> {
+    return queryAll(this.#db.prepare(SUMMARIES), listSummaryRow);
+  }
+
+  async update(list: ListUpdate): Promise<void> {
+    const statement = this.#db
+      .prepare('UPDATE lists SET name = ?, assignee = ?, archived = ?, updated_at = ? WHERE id = ?')
+      .bind(list.name, list.assignee, list.archived ? 1 : 0, list.updated_at, list.id);
+    let changes: number;
+    try {
+      changes = await execute(statement);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw alreadyExists('list', list.name);
+      throw error;
+    }
+    requireChange(changes, 'list', list.id);
+  }
+
+  async delete(id: number): Promise<void> {
+    const changes = await execute(this.#db.prepare('DELETE FROM lists WHERE id = ?').bind(id));
+    requireChange(changes, 'list', id);
+  }
+}

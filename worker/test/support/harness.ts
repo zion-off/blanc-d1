@@ -56,3 +56,17 @@ export async function createHarness(options: { health?: HealthService } = {}): P
   await ok('statuses.seed', { statuses: BUILTIN_STATUSES });
   return { app, db, request, call, ok };
 }
+
+export function listParams(name: string, extra: Record<string, unknown> = {}) {
+  return {
+    list: {
+      id: 0,
+      name,
+      assignee: '',
+      archived: false,
+      created_at: TIME,
+      updated_at: TIME,
+      ...extra,
+    },
+  };
+}
