@@ -38,4 +38,45 @@ export const MIGRATIONS: readonly Migration[] = [
       'CREATE INDEX IF NOT EXISTS items_status ON items (status)',
     ],
   },
+  {
+    id: 2,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS changes (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        entity TEXT NOT NULL,
+        op TEXT NOT NULL,
+        list_id INTEGER NOT NULL DEFAULT 0,
+        ref TEXT NOT NULL
+      )`,
+      `CREATE TRIGGER IF NOT EXISTS lists_created AFTER INSERT ON lists BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('list', 'created', NEW.id, CAST(NEW.id AS TEXT));
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS lists_updated AFTER UPDATE ON lists BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('list', 'updated', NEW.id, CAST(NEW.id AS TEXT));
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS lists_deleted AFTER DELETE ON lists BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('list', 'deleted', OLD.id, CAST(OLD.id AS TEXT));
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS items_created AFTER INSERT ON items BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('item', 'created', NEW.list_id, CAST(NEW.id AS TEXT));
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS items_updated AFTER UPDATE ON items BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('item', 'updated', NEW.list_id, CAST(NEW.id AS TEXT));
+        INSERT INTO changes (entity, op, list_id, ref)
+          SELECT 'item', 'updated', OLD.list_id, CAST(OLD.id AS TEXT) WHERE OLD.list_id <> NEW.list_id;
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS items_deleted AFTER DELETE ON items BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('item', 'deleted', OLD.list_id, CAST(OLD.id AS TEXT));
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS statuses_created AFTER INSERT ON statuses BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('status', 'created', 0, NEW.key);
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS statuses_updated AFTER UPDATE ON statuses BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('status', 'updated', 0, NEW.key);
+      END`,
+      `CREATE TRIGGER IF NOT EXISTS statuses_deleted AFTER DELETE ON statuses BEGIN
+        INSERT INTO changes (entity, op, list_id, ref) VALUES ('status', 'deleted', 0, OLD.key);
+      END`,
+    ],
+  },
 ];
