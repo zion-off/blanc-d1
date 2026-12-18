@@ -1,9 +1,10 @@
 export type Migration = {
   id: number;
   statements: readonly string[];
+  derive?: (db: D1Database) => Promise<D1PreparedStatement[]>;
 };
 
-// Two isolates can start together, so every statement must be safe to run twice.
+// Two isolates can start together; the migrator accepts the loser's failed batch once the winner has recorded the migration.
 export const MIGRATIONS: readonly Migration[] = [
   {
     id: 1,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { OnceSchemaMigrator, type SchemaMigrator } from '../src/domain/migrator.ts';
+import { MIGRATIONS } from '../src/repositories/d1/migrations.ts';
 import { D1SchemaMigrator } from '../src/repositories/d1/schema.ts';
 import { sqliteD1 } from './support/sqliteD1.ts';
 
@@ -18,14 +19,14 @@ function countingBatches(db: D1Database): { db: D1Database; batches: () => numbe
 }
 
 describe('D1SchemaMigrator', () => {
-  it('creates the tables in three round trips and then needs one to check them', async () => {
+  it('applies each migration in one round trip, after one that reads the state, and then needs one to check', async () => {
     const counted = countingBatches(sqliteD1());
 
     await new D1SchemaMigrator(counted.db).ensure();
-    assert.equal(counted.batches(), 3);
+    assert.equal(counted.batches(), 1 + MIGRATIONS.length);
 
     await new D1SchemaMigrator(counted.db).ensure();
-    assert.equal(counted.batches(), 4);
+    assert.equal(counted.batches(), 2 + MIGRATIONS.length);
   });
 
   it('can run twice at the same time against one database', async () => {
@@ -35,6 +36,33 @@ describe('D1SchemaMigrator', () => {
 
     const tables = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
     assert.ok(tables.results.some((row) => (row as { name: string }).name === 'items'));
+  });
+});
+
+describe('D1SchemaMigrator when another isolate wins', () => {
+  const create = { id: 1, statements: ['CREATE TABLE marker (id INTEGER)'] };
+
+  it('carries on when the migration it lost is recorded', async () => {
+    const db = sqliteD1();
+    const loser = new D1SchemaMigrator(db, [
+      {
+        ...create,
+        derive: async (database) => {
+          await new D1SchemaMigrator(database, [create]).ensure();
+          return [];
+        },
+      },
+    ]);
+
+    await assert.doesNotReject(loser.ensure());
+  });
+
+  it('reports a failure that nobody else recorded', async () => {
+    const migrator = new D1SchemaMigrator(sqliteD1(), [
+      { id: 1, statements: ['CREATE TABLE broken ('] },
+    ]);
+
+    await assert.rejects(migrator.ensure());
   });
 });
 
