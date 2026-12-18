@@ -32,18 +32,25 @@ type peer struct {
 
 func start(t *testing.T, handler handlerFunc, stopAfter string) *peer {
 	t.Helper()
+	p, _ := startServer(t, jsonrpc.Server{Handler: handler, StopAfter: stopAfter})
+	return p
+}
+
+func startServer(t *testing.T, server jsonrpc.Server) (*peer, *jsonrpc.Writer) {
+	t.Helper()
 	inReader, inWriter := io.Pipe()
 	outReader, outWriter := io.Pipe()
-	server := jsonrpc.Server{Handler: handler, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), StopAfter: stopAfter}
+	server.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	out := jsonrpc.NewWriter(outWriter)
 	p := &peer{t: t, in: inWriter, out: bufio.NewScanner(outReader), stopped: make(chan struct{})}
 	go func() {
-		p.serveErr = server.Serve(context.Background(), inReader, outWriter)
+		p.serveErr = server.Serve(context.Background(), inReader, out)
 		outWriter.Close()
 		close(p.stopped)
 	}()
 	p.out.Buffer(make([]byte, 0, 1<<20), 1<<24)
 	t.Cleanup(p.close)
-	return p
+	return p, out
 }
 
 func (p *peer) send(line string) {
@@ -284,5 +291,82 @@ func TestAHandlerThatReturnsInvalidJSONGetsAnInternalError(t *testing.T) {
 
 	if reply["id"] != float64(1) || reply["error"].(map[string]any)["data"].(map[string]any)["kind"] != "internal" {
 		t.Errorf("reply = %v", reply)
+	}
+}
+
+type notificationRecorder struct {
+	got chan string
+}
+
+func (r notificationRecorder) HandleNotification(_ context.Context, method string, params json.RawMessage) {
+	if method == "boom" {
+		panic("handler failed")
+	}
+	r.got <- method + " " + string(params)
+}
+
+func TestAnUnknownNotificationReachesTheNotificationHandler(t *testing.T) {
+	recorder := notificationRecorder{got: make(chan string, 1)}
+	p, _ := startServer(t, jsonrpc.Server{Handler: handlerFunc(echo), Notifications: recorder})
+
+	p.send(`{"jsonrpc":"2.0","method":"changes.watch","params":{"subscription_id":"sub-1"}}`)
+
+	select {
+	case got := <-recorder.got:
+		if got != `changes.watch {"subscription_id":"sub-1"}` {
+			t.Errorf("notification = %s", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the notification was not delivered")
+	}
+}
+
+func TestAPanickingNotificationHandlerDoesNotStopTheServer(t *testing.T) {
+	recorder := notificationRecorder{got: make(chan string, 1)}
+	p, _ := startServer(t, jsonrpc.Server{Handler: handlerFunc(echo), Notifications: recorder})
+
+	p.send(`{"jsonrpc":"2.0","method":"boom"}`)
+	p.send(`{"jsonrpc":"2.0","id":1,"method":"lists.all"}`)
+
+	if reply := p.read(); reply["id"] != float64(1) {
+		t.Errorf("reply = %v", reply)
+	}
+}
+
+func TestANotificationFromTheBackendIsOneLineOfJSON(t *testing.T) {
+	p, out := startServer(t, jsonrpc.Server{Handler: handlerFunc(echo)})
+
+	sent := make(chan error, 1)
+	go func() { sent <- out.Notify("changes.event", map[string]any{"subscription_id": "sub-1"}) }()
+	got := p.read()
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+
+	if got["method"] != "changes.event" || got["jsonrpc"] != "2.0" || got["id"] != nil {
+		t.Errorf("notification = %v", got)
+	}
+	if got["params"].(map[string]any)["subscription_id"] != "sub-1" {
+		t.Errorf("params = %v", got["params"])
+	}
+}
+
+func TestNotificationsAndRepliesNeverShareALine(t *testing.T) {
+	p, out := startServer(t, jsonrpc.Server{Handler: handlerFunc(echo)})
+	const messages = 50
+
+	go func() {
+		for i := 0; i < messages; i++ {
+			out.Notify("changes.event", map[string]any{"n": i})
+		}
+	}()
+	go func() {
+		for i := 0; i < messages; i++ {
+			p.send(`{"jsonrpc":"2.0","id":` + strconv.Itoa(i) + `,"method":"lists.all"}`)
+		}
+	}()
+
+	for i := 0; i < 2*messages; i++ {
+		p.read()
 	}
 }
