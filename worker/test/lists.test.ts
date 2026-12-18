@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { createHarness, listParams, TIME, type Harness } from './support/harness.ts';
+import { createHarness, type Harness, listParams, listUpdate, TIME } from './support/harness.ts';
 
 describe('lists', () => {
   let h: Harness;
@@ -31,7 +31,7 @@ describe('lists', () => {
     assert.equal(duplicate.status, 409);
     assert.equal(duplicate.body.error.kind, 'already_exists');
 
-    const rename = await h.call('lists.update', { list: { ...home, name: 'WORK' } });
+    const rename = await h.call('lists.update', listUpdate(home, { name: 'WORK' }));
     assert.equal(rename.status, 409);
     assert.equal(rename.body.error.kind, 'already_exists');
   });
@@ -54,7 +54,7 @@ describe('lists', () => {
   it('returns every list ordered by id, archived ones included', async () => {
     await h.ok('lists.create', listParams('B'));
     const { list } = await h.ok('lists.create', listParams('A'));
-    await h.ok('lists.update', { list: { ...list, archived: true } });
+    await h.ok('lists.update', listUpdate(list, { archived: true }));
 
     const { lists } = await h.ok('lists.all');
 
@@ -71,9 +71,10 @@ describe('lists', () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const updatedAt = '2026-02-03T04:05:06.654321Z';
 
-    await h.ok('lists.update', {
-      list: { ...list, name: 'Office', assignee: 'sam', archived: true, updated_at: updatedAt },
-    });
+    await h.ok(
+      'lists.update',
+      listUpdate(list, { name: 'Office', assignee: 'sam', archived: true, updated_at: updatedAt }),
+    );
 
     assert.deepEqual((await h.ok('lists.get', { id: list.id })).list, {
       ...list,
@@ -82,7 +83,7 @@ describe('lists', () => {
       archived: true,
       updated_at: updatedAt,
     });
-    assert.equal((await h.call('lists.update', { list: { ...list, id: 99 } })).status, 404);
+    assert.equal((await h.call('lists.update', listUpdate(list, { id: 99 }))).status, 404);
   });
 
   it('accepts nanosecond timestamps and returns them as sent', async () => {

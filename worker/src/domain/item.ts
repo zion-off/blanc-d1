@@ -28,6 +28,11 @@ export type NewItem = z.output<typeof newItemSchema>;
 export const itemUpdateSchema = itemSchema.omit({ created_at: true });
 export type ItemUpdate = z.output<typeof itemUpdateSchema>;
 
+export const guardedItemUpdateSchema = z.object({
+  item: itemUpdateSchema,
+  expected_updated_at: timestamp,
+});
+
 export const filterSchema = z.object({
   statuses: z.array(z.string().max(MAX_NAME_LENGTH)).max(MAX_LIST_VALUES).optional(),
   assignee: z.string().max(MAX_NAME_LENGTH).optional(),
@@ -39,6 +44,6 @@ export interface ItemRepository {
   create(item: NewItem): Promise<Item>;
   get(id: number): Promise<Item>;
   byList(listId: number, filter: ItemFilter): Promise<Item[]>;
-  update(item: ItemUpdate): Promise<void>;
+  update(item: ItemUpdate, expectedUpdatedAt: string): Promise<void>;
   delete(id: number): Promise<void>;
 }

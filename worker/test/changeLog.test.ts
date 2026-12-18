@@ -4,9 +4,11 @@ import { D1ChangeLog } from '../src/repositories/d1/changeLog.ts';
 import {
   BUILTIN_STATUSES,
   createHarness,
-  itemParams,
-  listParams,
   type Harness,
+  itemParams,
+  itemUpdate,
+  listParams,
+  listUpdate,
 } from './support/harness.ts';
 
 describe('change recording', () => {
@@ -25,7 +27,7 @@ describe('change recording', () => {
 
   it('records list changes with the list as the scope', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    await h.ok('lists.update', { list: { ...list, name: 'Office' } });
+    await h.ok('lists.update', listUpdate(list, { name: 'Office' }));
     await h.ok('lists.delete', { id: list.id });
 
     assert.deepEqual(await recorded(), [
@@ -38,7 +40,7 @@ describe('change recording', () => {
   it('records item changes in the list the item belongs to', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const { item } = await h.ok('items.create', itemParams(list.id, 'Write'));
-    await h.ok('items.update', { item: { ...item, status: 'done' } });
+    await h.ok('items.update', itemUpdate(item, { status: 'done' }));
     await h.ok('items.delete', { id: item.id });
 
     const changes = (await recorded()).filter((change) => change.entity === 'item');
@@ -58,7 +60,7 @@ describe('change recording', () => {
     const { item } = await h.ok('items.create', itemParams(from.id, 'Traveller'));
     await log.discardThrough(Number.MAX_SAFE_INTEGER);
 
-    await h.ok('items.update', { item: { ...item, list_id: to.id } });
+    await h.ok('items.update', itemUpdate(item, { list_id: to.id }));
 
     assert.deepEqual(
       (await recorded()).map(({ op, list_id }) => [op, list_id]),

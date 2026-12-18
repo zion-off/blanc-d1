@@ -17,6 +17,11 @@ export type NewList = z.output<typeof newListSchema>;
 export const listUpdateSchema = listSchema.omit({ created_at: true });
 export type ListUpdate = z.output<typeof listUpdateSchema>;
 
+export const guardedListUpdateSchema = z.object({
+  list: listUpdateSchema,
+  expected_updated_at: timestamp,
+});
+
 export const listSummarySchema = listSchema.extend({
   open: z.number().int().nonnegative(),
   active: z.number().int().nonnegative(),
@@ -30,6 +35,6 @@ export interface ListRepository {
   findByName(name: string): Promise<List>;
   all(): Promise<List[]>;
   summaries(): Promise<ListSummary[]>;
-  update(list: ListUpdate): Promise<void>;
+  update(list: ListUpdate, expectedUpdatedAt: string): Promise<void>;
   delete(id: number): Promise<void>;
 }

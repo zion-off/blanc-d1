@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listSchema, listUpdateSchema, newListSchema } from '../../../domain/list.ts';
+import { guardedListUpdateSchema, listSchema, newListSchema } from '../../../domain/list.ts';
 import { methodsOf } from '../method.ts';
 
 const { read, write } = methodsOf('lists');
@@ -15,8 +15,8 @@ export const listMethods = [
   })),
   read('lists.all', z.object({}), async (lists) => ({ lists: await lists.all() })),
   read('lists.summaries', z.object({}), async (lists) => ({ lists: await lists.summaries() })),
-  write('lists.update', z.object({ list: listUpdateSchema }), async (lists, { list }) =>
-    lists.update(list),
+  write('lists.update', guardedListUpdateSchema, async (lists, { list, expected_updated_at }) =>
+    lists.update(list, expected_updated_at),
   ),
   write('lists.delete', byId, async (lists, { id }) => lists.delete(id)),
 ];

@@ -3,10 +3,12 @@ import { beforeEach, describe, it } from 'node:test';
 import {
   BUILTIN_STATUSES,
   createHarness,
-  itemParams,
-  listParams,
-  TOKEN,
   type Harness,
+  itemParams,
+  itemUpdate,
+  listParams,
+  listUpdate,
+  TOKEN,
 } from './support/harness.ts';
 
 describe('announcing changes', () => {
@@ -20,9 +22,9 @@ describe('announcing changes', () => {
   it('announces after every method that writes', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const { item } = await h.ok('items.create', itemParams(list.id, 'Write'));
-    await h.ok('items.update', { item: { ...item, status: 'done' } });
+    await h.ok('items.update', itemUpdate(item, { status: 'done' }));
     await h.ok('items.delete', { id: item.id });
-    await h.ok('lists.update', { list: { ...list, name: 'Office' } });
+    await h.ok('lists.update', listUpdate(list, { name: 'Office' }));
     await h.ok('lists.delete', { id: list.id });
     await h.ok('statuses.create', { status: { key: 'later', name: 'Later', category: 'open' } });
     await h.ok('statuses.delete', { key: 'later' });

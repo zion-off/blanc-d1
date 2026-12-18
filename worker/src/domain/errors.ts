@@ -1,6 +1,6 @@
 export type Entity = 'list' | 'item' | 'status';
 
-export type DomainErrorKind = 'not_found' | 'already_exists' | 'in_use' | 'invalid';
+export type DomainErrorKind = 'not_found' | 'already_exists' | 'in_use' | 'invalid' | 'conflict';
 
 export class DomainError extends Error {
   readonly kind: DomainErrorKind;
@@ -21,6 +21,10 @@ export function alreadyExists(entity: Entity, ref: string): DomainError {
 
 export function inUse(entity: Entity, ref: string, reason: string): DomainError {
   return new DomainError('in_use', `${entity} "${ref}" is in use: ${reason}`);
+}
+
+export function conflict(entity: Entity, ref: string | number): DomainError {
+  return new DomainError('conflict', `${entity} "${ref}" changed since it was read`);
 }
 
 export function invalid(message: string): DomainError {
