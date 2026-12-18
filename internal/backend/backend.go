@@ -170,7 +170,7 @@ func translate(method string, err error) *jsonrpc.Error {
 
 func fromWorker(method string, err *worker.Error) *jsonrpc.Error {
 	switch err.Kind {
-	case "not_found", "already_exists", "in_use", "invalid":
+	case "not_found", "already_exists", "in_use", "invalid", "conflict":
 		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: err.Kind, Message: err.Message}
 	case "unauthorized":
 		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: "the Worker rejected the token; check store.d1.token"}
