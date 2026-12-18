@@ -4,6 +4,7 @@ import type { Bindings } from '../env.ts';
 import type { AppEnv } from './env.ts';
 import { errorResponse } from './errors.ts';
 import { requireToken, withContainer } from './middleware.ts';
+import { itemMethods } from './rpc/methods/items.ts';
 import { listMethods } from './rpc/methods/lists.ts';
 import { statusMethods } from './rpc/methods/statuses.ts';
 import { rpcRoutes } from './rpc/routes.ts';
@@ -15,7 +16,7 @@ export function createApp(containerFor: (env: Bindings) => Container): Hono<AppE
   app.use('/v1/*', withContainer(containerFor));
   app.use('/v1/*', requireToken);
   app.route('/v1/health', healthRoutes);
-  app.route('/v1', rpcRoutes([...listMethods, ...statusMethods]));
+  app.route('/v1', rpcRoutes([...listMethods, ...itemMethods, ...statusMethods]));
 
   app.notFound((c) => c.json({ error: { kind: 'not_found', message: 'Not found' } }, 404));
   app.onError(errorResponse);

@@ -1,0 +1,44 @@
+import { z } from 'zod';
+import {
+  id,
+  MAX_LIST_VALUES,
+  MAX_NAME_LENGTH,
+  MAX_SEARCH_LENGTH,
+  MAX_TEXT_LENGTH,
+  MAX_TITLE_LENGTH,
+  timestamp,
+} from './fields.ts';
+
+export const itemSchema = z.object({
+  id,
+  list_id: id,
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  notes: z.string().max(MAX_TEXT_LENGTH),
+  status: z.string().min(1).max(MAX_NAME_LENGTH),
+  assignee: z.string().max(MAX_NAME_LENGTH),
+  rank: z.string().min(1).max(MAX_NAME_LENGTH),
+  created_at: timestamp,
+  updated_at: timestamp,
+});
+export type Item = z.output<typeof itemSchema>;
+
+export const newItemSchema = itemSchema.omit({ id: true });
+export type NewItem = z.output<typeof newItemSchema>;
+
+export const itemUpdateSchema = itemSchema.omit({ created_at: true });
+export type ItemUpdate = z.output<typeof itemUpdateSchema>;
+
+export const filterSchema = z.object({
+  statuses: z.array(z.string().max(MAX_NAME_LENGTH)).max(MAX_LIST_VALUES).optional(),
+  assignee: z.string().max(MAX_NAME_LENGTH).optional(),
+  text: z.string().max(MAX_SEARCH_LENGTH).optional(),
+});
+export type ItemFilter = z.output<typeof filterSchema>;
+
+export interface ItemRepository {
+  create(item: NewItem): Promise<Item>;
+  get(id: number): Promise<Item>;
+  byList(listId: number, filter: ItemFilter): Promise<Item[]>;
+  update(item: ItemUpdate): Promise<void>;
+  delete(id: number): Promise<void>;
+}

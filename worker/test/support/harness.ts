@@ -70,3 +70,20 @@ export function listParams(name: string, extra: Record<string, unknown> = {}) {
     },
   };
 }
+
+export function itemParams(listId: number, title: string, extra: Record<string, unknown> = {}) {
+  return {
+    item: {
+      id: 0,
+      list_id: listId,
+      title,
+      notes: '',
+      status: 'todo',
+      assignee: '',
+      rank: 'a0',
+      created_at: TIME,
+      updated_at: TIME,
+      ...extra,
+    },
+  };
+}
