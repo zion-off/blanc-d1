@@ -28,9 +28,20 @@ describe('announcing changes', () => {
     await h.ok('lists.delete', { id: list.id });
     await h.ok('statuses.create', { status: { key: 'later', name: 'Later', category: 'open' } });
     await h.ok('statuses.delete', { key: 'later' });
-    await h.ok('statuses.seed', { statuses: BUILTIN_STATUSES });
 
-    assert.equal(h.feed.announcements, 9);
+    assert.equal(h.feed.announcements, 8);
+  });
+
+  it('announces a seed only when it adds a status', async () => {
+    await h.ok('statuses.seed', { statuses: BUILTIN_STATUSES });
+    assert.equal(h.feed.announcements, 0);
+
+    const extra = { key: 'review', name: 'Review', category: 'active', builtin: true, position: 3 };
+    await h.ok('statuses.seed', { statuses: [...BUILTIN_STATUSES, extra] });
+    assert.equal(h.feed.announcements, 1);
+
+    await h.ok('statuses.seed', { statuses: [...BUILTIN_STATUSES, extra] });
+    assert.equal(h.feed.announcements, 1);
   });
 
   it('does not announce after reads', async () => {

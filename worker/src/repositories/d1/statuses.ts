@@ -71,9 +71,9 @@ export class D1StatusRepository implements StatusRepository {
     requireChange(changes, 'status', key);
   }
 
-  async seed(statuses: readonly Status[]): Promise<void> {
-    if (statuses.length === 0) return;
-    await this.#db.batch(
+  async seed(statuses: readonly Status[]): Promise<number> {
+    if (statuses.length === 0) return 0;
+    const results = await this.#db.batch(
       statuses.map((status) =>
         this.#db
           .prepare(
@@ -83,6 +83,7 @@ export class D1StatusRepository implements StatusRepository {
           .bind(status.key, status.name, status.category, status.position),
       ),
     );
+    return results.reduce((inserted, result) => inserted + result.meta.changes, 0);
   }
 
   async #usedBy(key: string) {
