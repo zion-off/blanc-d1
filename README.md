@@ -47,7 +47,3 @@ To run the Worker locally against a local D1, copy `.dev.vars.example` to `.dev.
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/v1/health
 ```
-
-## Deployment
-
-The `deploy` workflow uses the shared workflow in `zion-off/workflows`. The repository has to be registered in `zion-off/infra` first, which creates its deploy role and Cloudflare token. The app secrets `TF_VAR_token` and, during a rotation, `TF_VAR_token_next` are stored in AWS SSM under `/deploy/blanc-d1/`. The Worker is served on its `workers.dev` address, and preview URLs are off. The address is `https://blanc-d1.<account subdomain>.workers.dev`.
