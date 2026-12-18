@@ -102,10 +102,26 @@ describe('fanOut', () => {
 });
 
 describe('ChangePump', () => {
-  function pumpOver(log: MemoryLog) {
+  function pumpOver(log: MemoryLog, subscribers = 1) {
     const delivered: Change[][] = [];
-    return { pump: new ChangePump(log, (changes) => delivered.push([...changes])), delivered };
+    const audience = {
+      size: () => subscribers,
+      deliver: (changes: readonly Change[]) => delivered.push([...changes]),
+    };
+    return { pump: new ChangePump(log, audience), delivered };
   }
+
+  it('clears the recorded changes without reading them when nobody is subscribed', async () => {
+    const log = new MemoryLog();
+    const { pump, delivered } = pumpOver(log, 0);
+    log.append(list(1), item(1));
+
+    await pump.poke();
+
+    assert.deepEqual(delivered, []);
+    assert.deepEqual(log.rows, []);
+    assert.equal(log.reads, 0);
+  });
 
   it('delivers recorded changes once and discards them', async () => {
     const log = new MemoryLog();
