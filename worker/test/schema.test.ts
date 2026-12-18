@@ -66,6 +66,34 @@ describe('D1SchemaMigrator when another isolate wins', () => {
   });
 });
 
+describe('migration of lists stored before names were folded', () => {
+  it('folds every stored name and renames the later of two that fold alike', async () => {
+    const db = sqliteD1();
+    await new D1SchemaMigrator(db, MIGRATIONS.slice(0, 2)).ensure();
+    for (const name of ['Über', 'über', 'Über (2)', 'ΟΔΥΣΣΕΥΣ', 'οδυσσευς', 'plain']) {
+      await db
+        .prepare('INSERT INTO lists (name, created_at, updated_at) VALUES (?, ?, ?)')
+        .bind(name, '2026-01-02T03:04:05Z', '2026-01-02T03:04:05Z')
+        .run();
+    }
+
+    await new D1SchemaMigrator(db).ensure();
+
+    const { results } = await db.prepare('SELECT name, name_fold FROM lists ORDER BY id').all();
+    assert.deepEqual(
+      results.map((row) => ({ ...row })),
+      [
+        { name: 'Über', name_fold: 'über' },
+        { name: 'über (3)', name_fold: 'über (3)' },
+        { name: 'Über (2)', name_fold: 'über (2)' },
+        { name: 'ΟΔΥΣΣΕΥΣ', name_fold: 'οδυσσευσ' },
+        { name: 'οδυσσευς (2)', name_fold: 'οδυσσευσ (2)' },
+        { name: 'plain', name_fold: 'plain' },
+      ],
+    );
+  });
+});
+
 describe('OnceSchemaMigrator', () => {
   class Flaky implements SchemaMigrator {
     runs = 0;

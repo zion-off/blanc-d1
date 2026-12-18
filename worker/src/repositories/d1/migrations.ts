@@ -1,3 +1,5 @@
+import { foldStoredListNames } from './listNames.ts';
+
 export type Migration = {
   id: number;
   statements: readonly string[];
@@ -79,5 +81,14 @@ export const MIGRATIONS: readonly Migration[] = [
         INSERT INTO changes (entity, op, list_id, ref) VALUES ('status', 'deleted', 0, OLD.key);
       END`,
     ],
+  },
+  {
+    id: 3,
+    statements: ["ALTER TABLE lists ADD COLUMN name_fold TEXT NOT NULL DEFAULT ''"],
+    derive: foldStoredListNames,
+  },
+  {
+    id: 4,
+    statements: ['CREATE UNIQUE INDEX IF NOT EXISTS lists_name_fold ON lists (name_fold)'],
   },
 ];

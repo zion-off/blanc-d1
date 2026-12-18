@@ -1,6 +1,13 @@
 import { invalid } from '../../domain/errors.ts';
 import { z } from 'zod';
-import type { Item, ItemFilter, ItemRepository, ItemUpdate, NewItem } from '../../domain/item.ts';
+import {
+  filterMatcher,
+  type Item,
+  type ItemFilter,
+  type ItemRepository,
+  type ItemUpdate,
+  type NewItem,
+} from '../../domain/item.ts';
 import { isForeignKeyViolation } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
 import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
@@ -18,10 +25,6 @@ const itemRow = z.object({
 });
 
 const COLUMNS = 'id, list_id, title, notes, status, assignee, rank, created_at, updated_at';
-
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
 
 function missingReference(item: Pick<Item, 'list_id' | 'status'>) {
   return invalid(`list ${item.list_id} or status "${item.status}" does not exist`);
@@ -67,7 +70,7 @@ export class D1ItemRepository implements ItemRepository {
     );
   }
 
-  byList(listId: number, filter: ItemFilter): Promise<Item[]> {
+  async byList(listId: number, filter: ItemFilter): Promise<Item[]> {
     const conditions = ['list_id = ?'];
     const params: (string | number)[] = [listId];
     const statuses = filter.statuses ?? [];
@@ -75,17 +78,9 @@ export class D1ItemRepository implements ItemRepository {
       conditions.push(`status IN (${statuses.map(() => '?').join(', ')})`);
       params.push(...statuses);
     }
-    if (filter.assignee !== undefined && filter.assignee !== '') {
-      conditions.push('assignee = ? COLLATE NOCASE');
-      params.push(filter.assignee);
-    }
-    if (filter.text !== undefined && filter.text !== '') {
-      conditions.push("(title LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\')");
-      const pattern = `%${escapeLike(filter.text)}%`;
-      params.push(pattern, pattern);
-    }
     const sql = `SELECT ${COLUMNS} FROM items WHERE ${conditions.join(' AND ')} ORDER BY rank, id`;
-    return queryAll(this.#db.prepare(sql).bind(...params), itemRow);
+    const items = await queryAll(this.#db.prepare(sql).bind(...params), itemRow);
+    return items.filter(filterMatcher(filter));
   }
 
   async update(item: ItemUpdate, expectedUpdatedAt: string): Promise<void> {
