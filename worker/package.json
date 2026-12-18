@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "wrangler dev",
-    "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --conditions=workerd,worker,browser --main-fields=browser,module,main --target=es2023 --outfile=dist/index.js",
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --conditions=workerd,worker,browser --main-fields=browser,module,main --target=es2023 --external:cloudflare:workers --outfile=dist/index.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.json",

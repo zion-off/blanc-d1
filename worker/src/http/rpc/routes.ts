@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { invalid } from '../../domain/errors.ts';
 import type { AppEnv } from '../env.ts';
 import { unknownMethod } from '../errors.ts';
+import { announceInBackground } from '../announce.ts';
 import { withSchema } from '../middleware.ts';
 import type { Method } from './method.ts';
 
@@ -22,6 +23,7 @@ export function rpcRoutes(methods: readonly Method[]): Hono<AppEnv> {
     const method = byName.get(name);
     if (method === undefined) throw unknownMethod(name);
     const result = await method.invoke(c.get('container'), await readBody(c.req.raw));
+    if (method.effect === 'write') announceInBackground(c);
     return c.json(result ?? null);
   });
 }

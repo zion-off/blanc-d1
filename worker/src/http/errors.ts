@@ -3,7 +3,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { DomainError, type DomainErrorKind } from '../domain/errors.ts';
 import type { AppEnv } from './env.ts';
 
-type HttpErrorKind = 'unauthorized' | 'unknown_method';
+type HttpErrorKind = 'unauthorized' | 'unknown_method' | 'upgrade_required';
 
 type ResponseKind = DomainErrorKind | HttpErrorKind | 'internal';
 
@@ -20,6 +20,10 @@ export function unauthorized(): HttpError {
   return new HttpError('unauthorized', 'Unauthorized');
 }
 
+export function upgradeRequired(): HttpError {
+  return new HttpError('upgrade_required', 'a WebSocket upgrade is required');
+}
+
 export function unknownMethod(name: string): HttpError {
   return new HttpError('unknown_method', `unknown method "${name}"`);
 }
@@ -31,6 +35,7 @@ const STATUS: Record<ResponseKind, ContentfulStatusCode> = {
   in_use: 409,
   invalid: 422,
   unknown_method: 404,
+  upgrade_required: 426,
   internal: 500,
 };
 
