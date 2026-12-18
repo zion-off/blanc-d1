@@ -1,8 +1,8 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { Container } from '../container.ts';
 import type { Bindings } from '../env.ts';
-import { HttpError } from '../errors.ts';
 import type { AppEnv } from './env.ts';
+import { unauthorized } from './errors.ts';
 
 const BEARER = /^Bearer (\S+)$/i;
 
@@ -21,7 +21,7 @@ function reject(c: Context<AppEnv>, reason: string): never {
     path: new URL(c.req.url).pathname,
     reason,
   });
-  throw new HttpError(401, 'Unauthorized', { 'WWW-Authenticate': 'Bearer' });
+  throw unauthorized();
 }
 
 export const requireToken: MiddlewareHandler<AppEnv> = async (c, next) => {

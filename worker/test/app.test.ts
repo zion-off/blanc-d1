@@ -42,7 +42,9 @@ describe('http app', () => {
 
     assert.equal(response.status, 401);
     assert.equal(response.headers.get('WWW-Authenticate'), 'Bearer');
-    assert.deepEqual(await response.json(), { error: 'Unauthorized' });
+    assert.deepEqual(await response.json(), {
+      error: { kind: 'unauthorized', message: 'Unauthorized' },
+    });
   });
 
   it('rejects a wrong token and a malformed header the same way', async () => {
@@ -50,7 +52,9 @@ describe('http app', () => {
       const response = await request('/v1/health', header);
 
       assert.equal(response.status, 401, header);
-      assert.deepEqual(await response.json(), { error: 'Unauthorized' });
+      assert.deepEqual(await response.json(), {
+        error: { kind: 'unauthorized', message: 'Unauthorized' },
+      });
     }
   });
 
