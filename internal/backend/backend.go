@@ -174,6 +174,8 @@ func fromWorker(method string, err *worker.Error) *jsonrpc.Error {
 		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: err.Kind, Message: err.Message}
 	case "unauthorized":
 		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: "the Worker rejected the token; check store.d1.token"}
+	case "rate_limited":
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: "the Worker is refusing requests from this address after repeated failed attempts; check store.d1.token and try again in a minute"}
 	case "unknown_method":
 		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: fmt.Sprintf("the Worker does not know %s; deploy a matching version", method)}
 	default:
