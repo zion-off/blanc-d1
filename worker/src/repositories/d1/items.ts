@@ -8,6 +8,7 @@ import {
   type ItemUpdate,
   type NewItem,
 } from '../../domain/item.ts';
+import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
 import { isForeignKeyViolation } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
 import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
@@ -22,9 +23,10 @@ const itemRow = z.object({
   rank: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
+  ...authorshipRow,
 });
 
-const COLUMNS = 'id, list_id, title, notes, status, assignee, rank, created_at, updated_at';
+const COLUMNS = `id, list_id, title, notes, status, assignee, rank, created_at, updated_at, ${AUTHORSHIP_COLUMNS}`;
 
 function missingReference(item: Pick<Item, 'list_id' | 'status'>) {
   return invalid(`list ${item.list_id} or status "${item.status}" does not exist`);
@@ -40,8 +42,8 @@ export class D1ItemRepository implements ItemRepository {
   async create(item: NewItem): Promise<Item> {
     const statement = this.#db
       .prepare(
-        `INSERT INTO items (list_id, title, notes, status, assignee, rank, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
+        `INSERT INTO items (list_id, title, notes, status, assignee, rank, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
       )
       .bind(
         item.list_id,
@@ -52,6 +54,9 @@ export class D1ItemRepository implements ItemRepository {
         item.rank,
         item.created_at,
         item.updated_at,
+        item.created_by,
+        item.updated_by,
+        serializeMeta(item.meta),
       );
     try {
       return await queryOne(statement, itemRow);
@@ -88,7 +93,7 @@ export class D1ItemRepository implements ItemRepository {
       this.#db
         .prepare(
           `UPDATE items SET list_id = ?, title = ?, notes = ?, status = ?, assignee = ?, rank = ?,
-           updated_at = ? WHERE id = ? AND updated_at = ?`,
+           updated_at = ?, updated_by = ?, meta = ? WHERE id = ? AND updated_at = ?`,
         )
         .bind(
           item.list_id,
@@ -98,6 +103,8 @@ export class D1ItemRepository implements ItemRepository {
           item.assignee,
           item.rank,
           item.updated_at,
+          item.updated_by,
+          serializeMeta(item.meta),
           item.id,
           expected,
         );

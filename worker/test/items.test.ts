@@ -36,6 +36,9 @@ describe('items', () => {
       rank: 'a0',
       created_at: TIME,
       updated_at: TIME,
+      created_by: 'alice',
+      updated_by: 'alice',
+      meta: {},
     });
     assert.deepEqual((await h.ok('items.get', { id: item.id })).item, item);
   });
