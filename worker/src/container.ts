@@ -1,4 +1,6 @@
 import { BearerTokenVerifier } from './auth/bearerTokenVerifier.ts';
+import type { AttemptLimiter } from './auth/attemptLimiter.ts';
+import { CloudflareAttemptLimiter } from './auth/cloudflareAttemptLimiter.ts';
 import type { CredentialVerifier } from './auth/credentialVerifier.ts';
 import type { ChangeAnnouncer, FeedAccess, SubscriberGateway } from './domain/feed.ts';
 import type { ItemRepository } from './domain/item.ts';
@@ -16,6 +18,7 @@ import { HealthService } from './services/health.ts';
 
 export type Container = {
   verifier: CredentialVerifier;
+  authFailures: AttemptLimiter;
   health: HealthService;
   schema: SchemaMigrator;
   lists: ListRepository;
@@ -28,10 +31,12 @@ export type Container = {
 export function buildContainer(
   db: D1Database,
   verifier: CredentialVerifier,
+  authFailures: AttemptLimiter,
   feed: FeedAccess,
 ): Container {
   return {
     verifier,
+    authFailures,
     health: new HealthService(new D1Probe(db)),
     schema: new OnceSchemaMigrator(new D1SchemaMigrator(db)),
     lists: new D1ListRepository(db),
@@ -43,7 +48,8 @@ export function buildContainer(
 
 export function createContainer(env: Bindings): Container {
   const config = resolveConfig(env);
-  return buildContainer(env.DB, new BearerTokenVerifier([config.TOKEN, config.TOKEN_NEXT]), {
+  const verifier = new BearerTokenVerifier([config.TOKEN, config.TOKEN_NEXT]);
+  return buildContainer(env.DB, verifier, new CloudflareAttemptLimiter(env.RL_AUTH), {
     announcer: new DurableObjectAnnouncer(env.FEED),
     subscribers: new DurableObjectGateway(env.FEED),
   });

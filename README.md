@@ -15,7 +15,7 @@ blanc (CLI or TUI) → blanc-store-d1 → HTTPS → Worker → D1
 
 ## Authentication
 
-Every request carries `Authorization: Bearer <token>`. The Worker compares it in constant time against `TOKEN`, and also against `TOKEN_NEXT` while a token is being rotated. A missing or wrong token gets a `401` with no further detail, and the rejection is logged without the token. Both secrets must be at least 32 characters.
+Every request carries `Authorization: Bearer <token>`. The Worker compares it in constant time against `TOKEN`, and also against `TOKEN_NEXT` while a token is being rotated. A missing or wrong token gets a `401` with no further detail, and the rejection is logged without the token. Each address may fail ten times a minute; after that its failed attempts get `429` until the minute is over. Requests with the right token are never counted or refused. Both secrets must be at least 32 characters.
 
 ## API
 
@@ -31,6 +31,7 @@ A failure has the body `{ "error": { "kind": "...", "message": "..." } }`.
 | `not_found`, `unknown_method` | 404 |
 | `already_exists`, `in_use`, `conflict` | 409 |
 | `invalid` | 422 |
+| `rate_limited` | 429 |
 | `internal` | 500 |
 
 The tables are created on the first request, and an isolate that has applied the schema does not check it again.

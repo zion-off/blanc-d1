@@ -2,7 +2,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { Container } from '../container.ts';
 import type { Bindings } from '../env.ts';
 import type { AppEnv } from './env.ts';
-import { unauthorized } from './errors.ts';
+import { rateLimited, unauthorized, type HttpError } from './errors.ts';
 
 const BEARER = /^Bearer (\S+)$/i;
 
@@ -20,20 +20,25 @@ export const withSchema: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-function reject(c: Context<AppEnv>, reason: string): never {
+async function refusal(c: Context<AppEnv>, reason: string): Promise<HttpError> {
+  const client = c.req.header('CF-Connecting-IP') ?? 'unknown';
+  const allowed = await c.get('container').authFailures.allow(`auth:${client}`);
   console.warn('request rejected', {
     method: c.req.method,
     path: new URL(c.req.url).pathname,
     reason,
+    limited: !allowed,
   });
-  throw unauthorized();
+  return allowed ? unauthorized() : rateLimited();
 }
 
 export const requireToken: MiddlewareHandler<AppEnv> = async (c, next) => {
   const header = c.req.header('Authorization');
-  if (header === undefined) reject(c, 'missing credentials');
+  if (header === undefined) throw await refusal(c, 'missing credentials');
   const presented = BEARER.exec(header)?.[1];
-  if (presented === undefined) reject(c, 'malformed credentials');
-  if (!(await c.get('container').verifier.verify(presented))) reject(c, 'invalid credentials');
+  if (presented === undefined) throw await refusal(c, 'malformed credentials');
+  if (!(await c.get('container').verifier.verify(presented))) {
+    throw await refusal(c, 'invalid credentials');
+  }
   await next();
 };
