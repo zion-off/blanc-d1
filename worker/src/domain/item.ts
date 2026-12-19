@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { authorshipShape } from './authorship.ts';
 import { foldCase } from './fold.ts';
 import {
   id,
@@ -20,13 +21,14 @@ export const itemSchema = z.object({
   rank: z.string().min(1).max(MAX_NAME_LENGTH),
   created_at: timestamp,
   updated_at: timestamp,
+  ...authorshipShape,
 });
 export type Item = z.output<typeof itemSchema>;
 
 export const newItemSchema = itemSchema.omit({ id: true });
 export type NewItem = z.output<typeof newItemSchema>;
 
-export const itemUpdateSchema = itemSchema.omit({ created_at: true });
+export const itemUpdateSchema = itemSchema.omit({ created_at: true, created_by: true });
 export type ItemUpdate = z.output<typeof itemUpdateSchema>;
 
 export const guardedItemUpdateSchema = z.object({

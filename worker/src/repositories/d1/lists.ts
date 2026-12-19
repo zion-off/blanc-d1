@@ -2,6 +2,7 @@ import { alreadyExists } from '../../domain/errors.ts';
 import { foldCase } from '../../domain/fold.ts';
 import { z } from 'zod';
 import type { List, ListRepository, ListSummary, ListUpdate, NewList } from '../../domain/list.ts';
+import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
 import { isUniqueViolation } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
 import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
@@ -15,6 +16,7 @@ const listRow = z.object({
   archived: flag,
   created_at: z.string(),
   updated_at: z.string(),
+  ...authorshipRow,
 });
 
 const listSummaryRow = listRow.extend({
@@ -23,10 +25,11 @@ const listSummaryRow = listRow.extend({
   closed: z.number(),
 });
 
-const COLUMNS = 'id, name, assignee, archived, created_at, updated_at';
+const COLUMNS = `id, name, assignee, archived, created_at, updated_at, ${AUTHORSHIP_COLUMNS}`;
 
 const SUMMARIES = `
 SELECT l.id, l.name, l.assignee, l.archived, l.created_at, l.updated_at,
+       l.created_by, l.updated_by, l.meta,
        COALESCE(SUM(s.category = 'open'), 0) AS open,
        COALESCE(SUM(s.category = 'active'), 0) AS active,
        COALESCE(SUM(s.category = 'closed'), 0) AS closed
@@ -46,8 +49,8 @@ export class D1ListRepository implements ListRepository {
   async create(list: NewList): Promise<List> {
     const statement = this.#db
       .prepare(
-        `INSERT INTO lists (name, name_fold, assignee, archived, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
+        `INSERT INTO lists (name, name_fold, assignee, archived, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
       )
       .bind(
         list.name,
@@ -56,6 +59,9 @@ export class D1ListRepository implements ListRepository {
         list.archived ? 1 : 0,
         list.created_at,
         list.updated_at,
+        list.created_by,
+        list.updated_by,
+        serializeMeta(list.meta),
       );
     try {
       return await queryOne(statement, listRow);
@@ -95,7 +101,8 @@ export class D1ListRepository implements ListRepository {
     const attempt = (expected: string) =>
       this.#db
         .prepare(
-          'UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?, updated_at = ? WHERE id = ? AND updated_at = ?',
+          `UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?, updated_at = ?,
+           updated_by = ?, meta = ? WHERE id = ? AND updated_at = ?`,
         )
         .bind(
           list.name,
@@ -103,6 +110,8 @@ export class D1ListRepository implements ListRepository {
           list.assignee,
           list.archived ? 1 : 0,
           list.updated_at,
+          list.updated_by,
+          serializeMeta(list.meta),
           list.id,
           expected,
         );

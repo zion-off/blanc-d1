@@ -19,6 +19,9 @@ describe('lists', () => {
       archived: false,
       created_at: TIME,
       updated_at: TIME,
+      created_by: 'alice',
+      updated_by: 'alice',
+      meta: {},
     });
     assert.deepEqual((await h.ok('lists.get', { id: list.id })).list, list);
   });
