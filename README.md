@@ -34,6 +34,16 @@ A failure has the body `{ "error": { "kind": "...", "message": "..." } }`.
 | `rate_limited` | 429 |
 | `internal` | 500 |
 
+Lists and items also carry three fields that the host sends and the Worker stores as given.
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `created_by` | string | 1 to 100 characters, one line, no control characters, no leading or trailing whitespace. Set on create and never changed by an update. |
+| `updated_by` | string | The same rule as `created_by`. Required on create and on update, and replaced by every update. |
+| `meta` | object of strings | At most 32 keys. A key is 1 to 64 characters of `a-z`, `0-9`, `.`, `_` or `-` and starts with a letter or a digit. A value is at most 1024 characters on one line without control characters, and may be empty. Always present, `{}` when empty. Replaced as a whole by every update. |
+
+Characters are counted as Unicode code points, and a line break includes U+2028 and U+2029. A value that breaks a rule is answered with `invalid`. Reads, including `lists.summaries`, return the three fields. Statuses do not have them. Rows that existed before the fields were added read as `user` and `{}`.
+
 The tables are created on the first request, and an isolate that has applied the schema does not check it again.
 
 ## Change feed
