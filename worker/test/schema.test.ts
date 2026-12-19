@@ -130,3 +130,59 @@ describe('OnceSchemaMigrator', () => {
     assert.equal(inner.runs, 2);
   });
 });
+
+describe('migration of rows stored before authorship and metadata', () => {
+  const stamp = '2026-01-02T03:04:05Z';
+
+  async function legacyDatabase() {
+    const db = sqliteD1();
+    await new D1SchemaMigrator(db, MIGRATIONS.slice(0, 4)).ensure();
+    await db
+      .prepare(
+        "INSERT INTO statuses (key, name, category, builtin, position) VALUES ('todo', 'To do', 'open', 1, 0)",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO lists (name, name_fold, created_at, updated_at) VALUES ('Work', 'work', ?, ?)",
+      )
+      .bind(stamp, stamp)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO items (list_id, title, status, rank, created_at, updated_at) VALUES (1, 'write', 'todo', 'a0', ?, ?)",
+      )
+      .bind(stamp, stamp)
+      .run();
+    return db;
+  }
+
+  it('gives existing lists and items the user author and empty metadata', async () => {
+    const db = await legacyDatabase();
+
+    await new D1SchemaMigrator(db).ensure();
+
+    for (const table of ['lists', 'items']) {
+      const row = await db.prepare(`SELECT created_by, updated_by, meta FROM ${table}`).first();
+      assert.deepEqual({ ...row }, { created_by: 'user', updated_by: 'user', meta: '{}' });
+    }
+  });
+
+  it('keeps recording a change when a migrated row is updated', async () => {
+    const db = await legacyDatabase();
+    await new D1SchemaMigrator(db).ensure();
+    await db.prepare('DELETE FROM changes').run();
+
+    await db.prepare("UPDATE items SET title = 'rewrite', updated_by = 'sam'").run();
+    await db.prepare("UPDATE lists SET name = 'Office', updated_by = 'sam'").run();
+
+    const { results } = await db.prepare('SELECT entity, op, list_id, ref FROM changes').all();
+    assert.deepEqual(
+      results.map((row) => ({ ...row })),
+      [
+        { entity: 'item', op: 'updated', list_id: 1, ref: '1' },
+        { entity: 'list', op: 'updated', list_id: 1, ref: '1' },
+      ],
+    );
+  });
+});

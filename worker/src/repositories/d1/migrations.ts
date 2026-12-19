@@ -91,4 +91,12 @@ export const MIGRATIONS: readonly Migration[] = [
     id: 4,
     statements: ['CREATE UNIQUE INDEX IF NOT EXISTS lists_name_fold ON lists (name_fold)'],
   },
+  {
+    id: 5,
+    statements: ['lists', 'items'].flatMap((table) => [
+      `ALTER TABLE ${table} ADD COLUMN created_by TEXT NOT NULL DEFAULT 'user'`,
+      `ALTER TABLE ${table} ADD COLUMN updated_by TEXT NOT NULL DEFAULT 'user'`,
+      `ALTER TABLE ${table} ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'`,
+    ]),
+  },
 ];
