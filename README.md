@@ -54,11 +54,13 @@ Triggers record every change in the `changes` table in the same transaction as t
 
 ## Using it with blanc
 
-`blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) on standard input and output into HTTPS calls to the Worker. Build it and put it on `PATH`:
+`blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) on standard input and output into HTTPS calls to the Worker. Install the latest release, for Linux or macOS on amd64 or arm64, under `~/.local/bin`:
 
 ```sh
-go install github.com/zion-off/blanc-d1/cmd/blanc-store-d1@latest
+curl -fsSL https://raw.githubusercontent.com/zion-off/blanc-d1/main/install.sh | sh
 ```
+
+The script checks the download against the checksums published with the release. Run it again to update. `--prefix DIR` installs somewhere else, `--release VERSION` installs a given version, and `sh install.sh --help` lists the rest. Make sure the directory is on your `PATH`. To build it from source instead, run `go install github.com/zion-off/blanc-d1/cmd/blanc-store-d1@latest`.
 
 Then select the backend in blanc's configuration, with the address of the Worker and the token it was deployed with:
 
@@ -80,7 +82,9 @@ The options can also come from `BLANC_STORE_URL` and `BLANC_STORE_TOKEN`. The ad
 | `cmd/blanc-store-d1`, `internal/` | The Go program that blanc starts. `jsonrpc` serves the protocol, `worker` calls the Worker, `feed` keeps the change feed connections and `backend` ties them together. |
 | `scripts/conformance.sh` | Runs blanc's conformance suite against the program and a local Worker. |
 | `infra/` | The Terraform that deploys the Worker and its D1 database. |
-| `.github/workflows/` | `ci` checks every pull request. `deploy` builds the Worker and applies the Terraform on a push to `main`. |
+| `install.sh`, `scripts/test-install.sh` | The script that installs a release of the program, and its test. |
+| `Makefile` | Builds the program and packages it as a release archive. |
+| `.github/workflows/` | `ci` checks every pull request. `deploy` builds the Worker and applies the Terraform on a push to `main`. `release` publishes a GitHub release of the program when `VERSION` changes on `main`. `install` checks the install script. |
 
 Inside `worker/src`, `http/` holds the routes and middleware, `services/` the application logic, `repositories/` the D1 access, `feed/` the change feed and `auth/` the credential check. Services depend on interfaces, and `container.ts` is the only place that wires them to D1.
 
@@ -111,3 +115,9 @@ go install github.com/zion-off/blanc/cmd/blanc-store-check@latest
 go build -o bin/blanc-store-d1 ./cmd/blanc-store-d1
 ./scripts/conformance.sh
 ```
+
+## Releasing the program
+
+The version of `blanc-store-d1` is the content of the `VERSION` file. To release one, change that file in a commit that reaches `main`. The `release` workflow stops when the tag `vX.Y.Z` already exists. Otherwise it runs the checks in `ci`, builds archives for Linux and macOS on `amd64` and `arm64`, and creates a GitHub release with the archives, a `checksums.txt` file and generated release notes. A version with a suffix, such as `0.2.0-rc.1`, is published as a pre-release. The release does not deploy the Worker, which `deploy` does on its own.
+
+`make package VERSION=0.1.0 GOOS=darwin GOARCH=arm64` builds one archive in `dist/`, and `make test-install` runs the install script against archives it builds itself.
