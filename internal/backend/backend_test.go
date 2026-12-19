@@ -258,6 +258,31 @@ func TestEveryStoreMethodIsForwardedWithItsParametersAndResultUntouched(t *testi
 	}
 }
 
+func TestAuthorshipAndMetadataTravelBothWaysByteForByte(t *testing.T) {
+	const fields = `"created_by":"alice","updated_by":"bob","meta":{"zeta":"1","alpha":"ünï \"q\"","empty":""}`
+	cases := map[string]string{
+		"lists.create": `{"list":{"id":0,"name":"Work",` + fields + `}}`,
+		"items.create": `{"item":{"id":0,"list_id":1,"title":"write",` + fields + `}}`,
+		"lists.update": `{"list":{"id":1,"name":"Work","updated_by":"bob","meta":{"k":"v"}},"expected_updated_at":"2026-01-02T03:04:05Z"}`,
+		"items.update": `{"item":{"id":1,"list_id":1,"updated_by":"bob","meta":{}},"expected_updated_at":"2026-01-02T03:04:05Z"}`,
+	}
+	for method, params := range cases {
+		f := newFixture()
+		f.initialize(t)
+		f.remote.calls = nil
+		f.remote.result = `{"item":{"id":1,` + fields + `}}`
+
+		result, err := f.backend.Handle(context.Background(), method, json.RawMessage(params))
+
+		if err != nil || string(result) != f.remote.result {
+			t.Errorf("%s: result %q, err %v", method, result, err)
+		}
+		if len(f.remote.calls) != 1 || f.remote.calls[0].params != params {
+			t.Errorf("%s: forwarded %+v, want %s", method, f.remote.calls, params)
+		}
+	}
+}
+
 func TestUnknownMethodsAndInternalOnesAreNotFound(t *testing.T) {
 	f := newFixture()
 	f.initialize(t)
