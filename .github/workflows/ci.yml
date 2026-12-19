@@ -88,6 +88,6 @@ jobs:
       - run: npm install -g pnpm@11.5.0
       - run: pnpm install --frozen-lockfile
         working-directory: worker
-      - run: go install github.com/zion-off/blanc/cmd/blanc-store-check@c6b46ea7ea6bffeb67ea86f3a9cf689c8d2246cc
+      - run: go install github.com/zion-off/blanc/cmd/blanc-store-check@8c8bc6f54ee13731e237552a29b7b92819ae2a17
       - run: go build -o bin/blanc-store-d1 ./cmd/blanc-store-d1
       - run: ./scripts/conformance.sh
