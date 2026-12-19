@@ -1,0 +1,45 @@
+name: install
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - install.sh
+      - scripts/test-install.sh
+      - Makefile
+      - .github/workflows/install.yml
+  pull_request:
+    paths:
+      - install.sh
+      - scripts/test-install.sh
+      - Makefile
+      - .github/workflows/install.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: make shellcheck
+
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - run: make test-install
