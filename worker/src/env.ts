@@ -14,6 +14,7 @@ export type Config = z.output<typeof configSchema>;
 export type Bindings = z.input<typeof configSchema> & {
   DB: D1Database;
   FEED: DurableObjectNamespace<ChangeFeed>;
+  RL_AUTH: RateLimit;
 };
 
 export function resolveConfig(env: z.input<typeof configSchema>): Config {

@@ -3,7 +3,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { DomainError, type DomainErrorKind } from '../domain/errors.ts';
 import type { AppEnv } from './env.ts';
 
-type HttpErrorKind = 'unauthorized' | 'unknown_method' | 'upgrade_required';
+type HttpErrorKind = 'unauthorized' | 'unknown_method' | 'upgrade_required' | 'rate_limited';
 
 type ResponseKind = DomainErrorKind | HttpErrorKind | 'internal';
 
@@ -24,6 +24,10 @@ export function upgradeRequired(): HttpError {
   return new HttpError('upgrade_required', 'a WebSocket upgrade is required');
 }
 
+export function rateLimited(): HttpError {
+  return new HttpError('rate_limited', 'Too many failed attempts; try again later');
+}
+
 export function unknownMethod(name: string): HttpError {
   return new HttpError('unknown_method', `unknown method "${name}"`);
 }
@@ -37,10 +41,15 @@ const STATUS: Record<ResponseKind, ContentfulStatusCode> = {
   invalid: 422,
   unknown_method: 404,
   upgrade_required: 426,
+  rate_limited: 429,
   internal: 500,
 };
 
-const LOGGED_AS_WARNING: ReadonlySet<ResponseKind> = new Set(['invalid', 'unknown_method']);
+const LOGGED_AS_WARNING: ReadonlySet<ResponseKind> = new Set([
+  'invalid',
+  'unknown_method',
+  'rate_limited',
+]);
 
 function respond(c: Context<AppEnv>, kind: ResponseKind, message: string): Response {
   const headers: Record<string, string> =

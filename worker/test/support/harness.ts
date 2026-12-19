@@ -4,6 +4,7 @@ import { buildContainer } from '../../src/container.ts';
 import type { Bindings } from '../../src/env.ts';
 import type { AppEnv } from '../../src/http/env.ts';
 import { createApp } from '../../src/http/app.ts';
+import type { AttemptLimiter } from '../../src/auth/attemptLimiter.ts';
 import type { ChangeAnnouncer, SubscriberGateway } from '../../src/domain/feed.ts';
 import { HealthService } from '../../src/services/health.ts';
 import { sqliteD1 } from './sqliteD1.ts';
@@ -17,6 +18,20 @@ export const BUILTIN_STATUSES = [
   { key: 'in-progress', name: 'In progress', category: 'active', builtin: true, position: 1 },
   { key: 'done', name: 'Done', category: 'closed', builtin: true, position: 2 },
 ];
+
+export class CountingLimiter implements AttemptLimiter {
+  readonly keys: string[] = [];
+  readonly #allowed: number;
+
+  constructor(allowed: number) {
+    this.#allowed = allowed;
+  }
+
+  async allow(key: string): Promise<boolean> {
+    this.keys.push(key);
+    return this.keys.filter((seen) => seen === key).length <= this.#allowed;
+  }
+}
 
 export type Reply = { status: number; body: any };
 
@@ -38,6 +53,7 @@ export class RecordingFeed implements ChangeAnnouncer, SubscriberGateway {
 
 export type Harness = {
   feed: RecordingFeed;
+  limiter: CountingLimiter;
   app: Hono<AppEnv>;
   db: D1Database;
   request(path: string, init?: RequestInit): Promise<Response>;
@@ -45,10 +61,13 @@ export type Harness = {
   ok(method: string, params?: unknown): Promise<any>;
 };
 
-export async function createHarness(options: { health?: HealthService } = {}): Promise<Harness> {
+export async function createHarness(
+  options: { health?: HealthService; failedAttempts?: number } = {},
+): Promise<Harness> {
   const db = sqliteD1();
   const feed = new RecordingFeed();
-  const container = buildContainer(db, new BearerTokenVerifier([TOKEN]), {
+  const limiter = new CountingLimiter(options.failedAttempts ?? Number.MAX_SAFE_INTEGER);
+  const container = buildContainer(db, new BearerTokenVerifier([TOKEN]), limiter, {
     announcer: feed,
     subscribers: feed,
   });
@@ -85,7 +104,7 @@ export async function createHarness(options: { health?: HealthService } = {}): P
   };
 
   await ok('statuses.seed', { statuses: BUILTIN_STATUSES });
-  return { app, db, feed, request, call, ok };
+  return { app, db, feed, limiter, request, call, ok };
 }
 
 export function listParams(name: string, extra: Record<string, unknown> = {}) {
