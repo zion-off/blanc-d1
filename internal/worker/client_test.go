@@ -67,7 +67,7 @@ func TestCallSendsAnEmptyObjectWhenThereAreNoParameters(t *testing.T) {
 }
 
 func TestCallReportsTheWorkersErrorKindAndMessage(t *testing.T) {
-	for _, kind := range []string{"not_found", "already_exists", "in_use", "invalid", "conflict", "unauthorized", "unknown_method", "internal"} {
+	for _, kind := range []string{"not_found", "already_exists", "in_use", "invalid", "conflict", "rate_limited", "unauthorized", "unknown_method", "internal"} {
 		client, _ := serve(t, 409, `{"error":{"kind":"`+kind+`","message":"a message"}}`)
 
 		_, err := client.Call(context.Background(), "x", nil)
