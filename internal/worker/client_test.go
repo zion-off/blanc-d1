@@ -79,6 +79,27 @@ func TestCallReportsTheWorkersErrorKindAndMessage(t *testing.T) {
 	}
 }
 
+func TestCallReportsTheEntryOfABatchThatFailed(t *testing.T) {
+	cases := map[string]*worker.Entry{
+		`{"error":{"kind":"conflict","message":"m","index":1,"id":12}}`: {Index: 1, ID: 12},
+		`{"error":{"kind":"invalid","message":"m","index":0}}`:          {Index: 0},
+		`{"error":{"kind":"invalid","message":"m"}}`:                    nil,
+	}
+	for body, want := range cases {
+		client, _ := serve(t, 409, body)
+
+		_, err := client.Call(context.Background(), "items.update", nil)
+
+		var failure *worker.Error
+		if !errors.As(err, &failure) {
+			t.Fatalf("%s: err = %v", body, err)
+		}
+		if (want == nil) != (failure.Entry == nil) || (want != nil && *failure.Entry != *want) {
+			t.Errorf("%s: entry = %+v, want %+v", body, failure.Entry, want)
+		}
+	}
+}
+
 func TestCallTurnsAnUnreadableErrorBodyIntoAnInternalError(t *testing.T) {
 	client, _ := serve(t, 502, `<html>bad gateway</html>`)
 

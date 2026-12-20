@@ -34,6 +34,14 @@ var defaultKeepalive = keepalive{sendPing: 15 * time.Second, timeout: 5 * time.S
 type Error struct {
 	Kind    string
 	Message string
+	// Entry names the entry of a batch write that failed, if one did.
+	Entry *Entry
+}
+
+// Entry is an entry of a batch write: its position and the item it names.
+type Entry struct {
+	Index int
+	ID    int64
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -133,10 +141,16 @@ func failure(status int, body []byte) error {
 		Error struct {
 			Kind    string `json:"kind"`
 			Message string `json:"message"`
+			Index   *int   `json:"index"`
+			ID      int64  `json:"id"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil || payload.Error.Kind == "" {
 		return &Error{Kind: "internal", Message: fmt.Sprintf("the Worker answered HTTP %d without an error body", status)}
 	}
-	return &Error{Kind: payload.Error.Kind, Message: payload.Error.Message}
+	failed := &Error{Kind: payload.Error.Kind, Message: payload.Error.Message}
+	if payload.Error.Index != nil {
+		failed.Entry = &Entry{Index: *payload.Error.Index, ID: payload.Error.ID}
+	}
+	return failed
 }

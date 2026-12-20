@@ -142,6 +142,29 @@ func TestAnErrorKeepsItsCodeAndKind(t *testing.T) {
 	}
 }
 
+func TestAnErrorNamesTheEntryOfABatchThatFailed(t *testing.T) {
+	cases := []struct {
+		entry *jsonrpc.Entry
+		want  string
+	}{
+		{&jsonrpc.Entry{Index: 1, ID: 12}, `{"id":12,"index":1,"kind":"conflict"}`},
+		{&jsonrpc.Entry{Index: 0}, `{"index":0,"kind":"conflict"}`},
+		{nil, `{"kind":"conflict"}`},
+	}
+	for _, tc := range cases {
+		p := start(t, func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "conflict", Message: "changed", Entry: tc.entry}
+		}, "")
+
+		p.send(`{"jsonrpc":"2.0","id":2,"method":"items.update"}`)
+		data, _ := json.Marshal(p.read()["error"].(map[string]any)["data"])
+
+		if string(data) != tc.want {
+			t.Errorf("data = %s, want %s", data, tc.want)
+		}
+	}
+}
+
 func TestAPlainErrorBecomesAnInternalOne(t *testing.T) {
 	p := start(t, func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
 		return nil, io.ErrUnexpectedEOF
