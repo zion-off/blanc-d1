@@ -113,6 +113,71 @@ describe('placement', () => {
     for (const item of reply.respaced) assert.equal(item.updated_at, '2026-01-02T03:04:05.123457Z');
   });
 
+  it('shows an item updated by one entry and respaced by a later one in its final state in both', async () => {
+    const [first, second, third] = await stored('a0', 'a0', 'a1');
+    const later = '2026-02-03T04:05:06Z';
+    const before = (await h.db
+      .prepare('SELECT MAX(seq) AS seq FROM changes')
+      .first<{ seq: number }>())!.seq;
+
+    const reply = await h.ok('items.update', {
+      updates: [
+        updateEntry(second!, { title: 'renamed', updated_at: later }),
+        updateEntry(third!, {
+          updated_at: later,
+          placement: { position: 'after', anchor_id: first!.id },
+        }),
+      ],
+    });
+
+    const final = await h.stored(second!.id);
+    assert.deepEqual(
+      [final.title, final.rank, final.updated_at],
+      ['renamed', 'a1', '2026-02-03T04:05:06.000001Z'],
+    );
+    assert.deepEqual(reply.items[0], final);
+    assert.deepEqual(reply.respaced, [final]);
+    const { results } = await h.db
+      .prepare('SELECT ref FROM changes WHERE seq > ? ORDER BY seq')
+      .bind(before)
+      .all<{ ref: string }>();
+    assert.deepEqual(
+      results.map((row) => row.ref).sort(),
+      [String(second!.id), String(third!.id)].sort(),
+    );
+  });
+
+  it('lets an entry edit an item an earlier entry respaced, never moving its updated_at back', async () => {
+    const [first, second, third] = await stored('a0', 'a0', 'a1');
+    const later = '2026-02-03T04:05:06Z';
+    const before = (await h.db
+      .prepare('SELECT MAX(seq) AS seq FROM changes')
+      .first<{ seq: number }>())!.seq;
+
+    const reply = await h.ok('items.update', {
+      updates: [
+        updateEntry(third!, {
+          updated_at: later,
+          placement: { position: 'after', anchor_id: first!.id },
+        }),
+        updateEntry(second!, { title: 'renamed', updated_at: later }),
+      ],
+    });
+
+    const final = await h.stored(second!.id);
+    assert.deepEqual([final.title, final.updated_at], ['renamed', '2026-02-03T04:05:06.000002Z']);
+    assert.notEqual(final.rank, second!.rank);
+    assert.deepEqual(reply.items[1], final);
+    assert.deepEqual(reply.respaced, [final]);
+    const { results } = await h.db
+      .prepare(
+        "SELECT record FROM changes WHERE seq > ? AND entity = 'item' AND ref = ? ORDER BY seq",
+      )
+      .bind(before, String(second!.id))
+      .all<{ record: string }>();
+    assert.deepEqual(JSON.parse(results.at(-1)!.record), final);
+  });
+
   it('applies the entries of a batch in order, each on the state the ones before it left', async () => {
     const { items } = await h.ok('items.create', {
       list_id: listId,
