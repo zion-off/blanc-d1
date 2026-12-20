@@ -60,7 +60,7 @@ Triggers record every change in the `changes` table in the same transaction as t
 curl -fsSL https://raw.githubusercontent.com/zion-off/blanc-d1/main/install.sh | sh
 ```
 
-The script checks the download against the checksums published with the release. Run it again to update. `--prefix DIR` installs somewhere else, `--release VERSION` installs a given version, and `sh install.sh --help` lists the rest. Make sure the directory is on your `PATH`. To build it from source instead, run `go install github.com/zion-off/blanc-d1/cmd/blanc-store-d1@latest`.
+The script checks the download against the checksums published with the release. Run it again to update, or run `blanc-store-d1 update`, which runs the script for the prefix of the program you are running. `blanc-store-d1 update --release VERSION` installs a given version, and `--verbose` logs what the update does. It refuses a program that Homebrew or Nix manages, and it fetches the script from `BLANC_D1_INSTALL_URL` when that is set to an `https` address, or an `http` address on this machine. For the script itself, `--prefix DIR` installs somewhere else, `--release VERSION` installs a given version, and `sh install.sh --help` lists the rest. Make sure the directory is on your `PATH`. To build it from source instead, run `go install github.com/zion-off/blanc-d1/cmd/blanc-store-d1@latest`.
 
 Then select the backend in blanc's configuration, with the address of the Worker and the token it was deployed with:
 
