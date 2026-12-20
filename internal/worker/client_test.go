@@ -114,6 +114,17 @@ func TestCallTurnsAnUnreadableErrorBodyIntoAnInternalError(t *testing.T) {
 	}
 }
 
+func TestCallReportsARequestTooLargeForCloudflareAsInvalid(t *testing.T) {
+	client, _ := serve(t, http.StatusRequestEntityTooLarge, `<html>413</html>`)
+
+	_, err := client.Call(context.Background(), "items.create", nil)
+
+	var failure *worker.Error
+	if !errors.As(err, &failure) || failure.Kind != "invalid" || !strings.Contains(failure.Message, "too large") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestCallStopsWhenTheContextIsCancelled(t *testing.T) {
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))

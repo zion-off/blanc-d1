@@ -137,6 +137,9 @@ func (c *Client) Call(ctx context.Context, method string, params json.RawMessage
 }
 
 func failure(status int, body []byte) error {
+	if status == http.StatusRequestEntityTooLarge {
+		return &Error{Kind: "invalid", Message: "the request is too large for Cloudflare to pass to the Worker (HTTP 413, a limit of 100 MB on most plans); send fewer entries at a time"}
+	}
 	var payload struct {
 		Error struct {
 			Kind    string `json:"kind"`
