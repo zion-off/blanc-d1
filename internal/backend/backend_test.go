@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -473,6 +474,25 @@ func TestWorkerErrorsKeepTheirKindsAndHideInternalDetail(t *testing.T) {
 				t.Errorf("got %+v, want kind %q code %d containing %q", got, tc.wantKind, tc.wantCode, tc.wantText)
 			}
 		})
+	}
+}
+
+func TestAReadWhoseAnswerIsTooLargeIsInvalidButAWriteIsInternal(t *testing.T) {
+	for method, wantKind := range map[string]string{"items.by_lists": "invalid", "statuses.all": "invalid", "items.update": "internal"} {
+		f := newFixture()
+		f.initialize(t)
+		// A status read waits for the seed to finish, so statuses.all below
+		// reaches the Worker instead of taking the seed's answer.
+		if _, err := f.backend.Handle(context.Background(), "statuses.get", json.RawMessage(`{"key":"todo"}`)); err != nil {
+			t.Fatal(err)
+		}
+		f.remote.err = fmt.Errorf("%s: %w", method, worker.ErrAnswerTooLarge)
+
+		_, err := f.backend.Handle(context.Background(), method, json.RawMessage(`{}`))
+
+		if got := rpcError(t, err); got.Kind != wantKind || !strings.Contains(got.Message, "MiB") {
+			t.Errorf("%s: got %+v, want kind %q naming the limit", method, got, wantKind)
+		}
 	}
 }
 
