@@ -2,15 +2,17 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 )
 
 // seeder makes sure the built-in statuses exist, once per connection. It
-// starts in the background at initialize; writes wait for it, reads do not.
-// A failed attempt is not remembered: the next write tries again.
+// starts in the background at initialize. Writes and status reads wait for
+// it; other reads do not. A failed attempt is not remembered: the next call
+// that waits tries again.
 type seeder struct {
 	ctx  context.Context
-	seed func(ctx context.Context) error
+	seed func(ctx context.Context) (json.RawMessage, error)
 
 	mu      sync.Mutex
 	done    bool
@@ -19,10 +21,11 @@ type seeder struct {
 
 type seedAttempt struct {
 	finished chan struct{}
+	result   json.RawMessage
 	err      error
 }
 
-func newSeeder(ctx context.Context, seed func(ctx context.Context) error) *seeder {
+func newSeeder(ctx context.Context, seed func(ctx context.Context) (json.RawMessage, error)) *seeder {
 	return &seeder{ctx: ctx, seed: seed}
 }
 
@@ -31,18 +34,20 @@ func (s *seeder) start() {
 	s.current()
 }
 
-// wait returns once the statuses are seeded, with the error of the attempt
-// it waited for, or when ctx ends.
-func (s *seeder) wait(ctx context.Context) error {
+// wait returns once the statuses are seeded, or when ctx ends. When it
+// waited for an attempt, it returns that attempt's result: every status as
+// stored when the seed committed. It returns no result when the seed had
+// finished before.
+func (s *seeder) wait(ctx context.Context) (json.RawMessage, error) {
 	attempt := s.current()
 	if attempt == nil {
-		return nil
+		return nil, nil
 	}
 	select {
 	case <-attempt.finished:
-		return attempt.err
+		return attempt.result, attempt.err
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
@@ -60,7 +65,7 @@ func (s *seeder) current() *seedAttempt {
 }
 
 func (s *seeder) run(attempt *seedAttempt) {
-	attempt.err = s.seed(s.ctx)
+	attempt.result, attempt.err = s.seed(s.ctx)
 	s.mu.Lock()
 	s.done = attempt.err == nil
 	s.attempt = nil

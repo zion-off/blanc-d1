@@ -25,27 +25,28 @@ const (
 	methodShutdown   = "shutdown"
 	methodSeed       = "statuses.seed"
 
+	methodAllStatuses = "statuses.all"
+
 	methodSubscribe   = "changes.subscribe"
 	methodUnsubscribe = "changes.unsubscribe"
 	methodWatch       = "changes.watch"
 )
 
-type access int
-
-const (
-	read access = iota
-	write
+// The store methods the Worker answers. Reads of lists and items go ahead at
+// once. Writes and status reads wait until the built-in statuses are seeded,
+// so blanc never sees a store without them.
+var (
+	unseededMethods = []string{
+		"lists.get", "lists.find_by_name", "lists.all", "lists.summaries", "items.get", "items.by_lists",
+	}
+	seededMethods = []string{
+		"lists.create", "lists.update", "lists.delete", "items.create", "items.update", "items.delete",
+		"statuses.create", "statuses.get", "statuses.delete",
+	}
 )
 
-// forwarded are the store methods the Worker answers. Writes wait for the
-// built-in statuses to be seeded.
-var forwarded = map[string]access{
-	"lists.create": write, "lists.get": read, "lists.find_by_name": read, "lists.all": read,
-	"lists.summaries": read, "lists.update": write, "lists.delete": write,
-	"items.get": read, "items.by_lists": read,
-	"items.create": write, "items.update": write, "items.delete": write,
-	"statuses.create": write, "statuses.get": read, "statuses.all": read, "statuses.delete": write,
-}
+// route answers a method once initialize has completed.
+type route func(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error)
 
 type Remote interface {
 	feed.Dialer
@@ -65,6 +66,7 @@ type Backend struct {
 	log      *slog.Logger
 	connect  Connect
 	notifier feed.Notifier
+	routes   map[string]route
 	conn     atomic.Pointer[connection]
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -72,7 +74,59 @@ type Backend struct {
 
 func New(log *slog.Logger, connect Connect, notifier feed.Notifier) *Backend {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Backend{log: log, connect: connect, notifier: notifier, ctx: ctx, stop: stop}
+	b := &Backend{log: log, connect: connect, notifier: notifier, ctx: ctx, stop: stop}
+	b.routes = b.newRoutes()
+	return b
+}
+
+func (b *Backend) newRoutes() map[string]route {
+	routes := map[string]route{
+		methodSubscribe: func(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
+			return b.subscribe(ctx, conn.hub, params)
+		},
+		methodUnsubscribe: func(_ context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
+			return b.unsubscribe(conn.hub, params)
+		},
+		methodAllStatuses: b.allStatuses,
+	}
+	for _, method := range unseededMethods {
+		routes[method] = b.forwarder(method)
+	}
+	for _, method := range seededMethods {
+		routes[method] = afterSeed(b.forwarder(method))
+	}
+	return routes
+}
+
+// forwarder sends method to the Worker as it is.
+func (b *Backend) forwarder(method string) route {
+	return func(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
+		return b.forward(ctx, conn.remote, method, params)
+	}
+}
+
+// afterSeed runs next once the built-in statuses are seeded.
+func afterSeed(next route) route {
+	return func(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
+		if _, err := conn.seeder.wait(ctx); err != nil {
+			return nil, err
+		}
+		return next(ctx, conn, params)
+	}
+}
+
+// allStatuses waits for the seed like other status reads. statuses.seed
+// answers what statuses.all would have right after it, so a statuses.all
+// that waited for it needs no request of its own.
+func (b *Backend) allStatuses(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
+	seeded, err := conn.seeder.wait(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if seeded != nil {
+		return seeded, nil
+	}
+	return b.forward(ctx, conn.remote, methodAllStatuses, params)
 }
 
 func (b *Backend) Close() {
@@ -90,26 +144,15 @@ func (b *Backend) Handle(ctx context.Context, method string, params json.RawMess
 		b.Close()
 		return nil, nil
 	}
-	kind, isForwarded := forwarded[method]
-	if !isForwarded && method != methodSubscribe && method != methodUnsubscribe {
+	answer, known := b.routes[method]
+	if !known {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: fmt.Sprintf("method not found: %s", method)}
 	}
 	conn := b.conn.Load()
 	if conn == nil {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeNotInitialized, Message: "initialize has not completed"}
 	}
-	switch method {
-	case methodSubscribe:
-		return b.subscribe(ctx, conn.hub, params)
-	case methodUnsubscribe:
-		return b.unsubscribe(conn.hub, params)
-	}
-	if kind == write {
-		if err := conn.seeder.wait(ctx); err != nil {
-			return nil, err
-		}
-	}
-	return b.forward(ctx, conn.remote, method, params)
+	return answer(ctx, conn, params)
 }
 
 type initializeParams struct {
@@ -141,9 +184,8 @@ func (b *Backend) initialize(ctx context.Context, raw json.RawMessage) (json.Raw
 	conn := &connection{
 		remote: remote,
 		hub:    feed.NewHub(b.log, remote, b.notifier, feed.DefaultBackoff),
-		seeder: newSeeder(b.ctx, func(ctx context.Context) error {
-			_, err := b.forward(ctx, remote, methodSeed, seed)
-			return err
+		seeder: newSeeder(b.ctx, func(ctx context.Context) (json.RawMessage, error) {
+			return b.forward(ctx, remote, methodSeed, seed)
 		}),
 	}
 	if !b.conn.CompareAndSwap(nil, conn) {
