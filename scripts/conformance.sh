@@ -4,7 +4,13 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 check=${BLANC_STORE_CHECK:-blanc-store-check}
 backend=${BLANC_STORE_D1:-$root/bin/blanc-store-d1}
-cases=${CASES:-"lists items statuses feed moves search folding conflicts item-rules list-order missing-status move-target duplicate-subscription builtin-reseed authorship"}
+# Every case of blanc-store-check except ties, which writes ranks directly and
+# so is skipped for an external store; the Worker's own tests cover ties.
+cases=${CASES:-$("$check" --list | grep -vx ties)}
+if [ -z "$cases" ]; then
+  echo "$check --list named no cases" >&2
+  exit 1
+fi
 port=${PORT:-8791}
 
 work=$(mktemp -d)
