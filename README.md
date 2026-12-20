@@ -38,7 +38,7 @@ Lists and items also carry three fields that the host sends and the Worker store
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `created_by` | string | 1 to 100 characters, one line, no control characters, no leading or trailing whitespace. Set on create and never changed by an update. |
+| `created_by` | string | 1 to 100 characters, one line, no control characters, no leading or trailing whitespace. Set on create. Required on item update, which replaces it. A list update never changes it. |
 | `updated_by` | string | The same rule as `created_by`. Required on create and on update, and replaced by every update. |
 | `meta` | object of strings | At most 32 keys. A key is 1 to 64 characters of `a-z`, `0-9`, `.`, `_` or `-` and starts with a letter or a digit. A value is at most 1024 characters on one line without control characters, and may be empty. Always present, `{}` when empty. Replaced as a whole by every update. |
 

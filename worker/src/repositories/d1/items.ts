@@ -93,7 +93,7 @@ export class D1ItemRepository implements ItemRepository {
       this.#db
         .prepare(
           `UPDATE items SET list_id = ?, title = ?, notes = ?, status = ?, assignee = ?, rank = ?,
-           updated_at = ?, updated_by = ?, meta = ? WHERE id = ? AND updated_at = ?`,
+           updated_at = ?, created_by = ?, updated_by = ?, meta = ? WHERE id = ? AND updated_at = ?`,
         )
         .bind(
           item.list_id,
@@ -103,6 +103,7 @@ export class D1ItemRepository implements ItemRepository {
           item.assignee,
           item.rank,
           item.updated_at,
+          item.created_by,
           item.updated_by,
           serializeMeta(item.meta),
           item.id,
