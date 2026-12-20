@@ -19,7 +19,7 @@ export type Change = {
   status?: Status;
 };
 
-export const MAX_SCOPE_LISTS = 100;
+const MAX_SCOPE_LISTS = 100;
 
 export const scopeSchema = z.object({
   all_lists: z.boolean(),
