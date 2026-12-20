@@ -31,6 +31,10 @@ type keepalive struct {
 
 var defaultKeepalive = keepalive{sendPing: 15 * time.Second, timeout: 5 * time.Second}
 
+// ErrAnswerTooLarge is the failure of a call whose answer is larger than
+// blanc-store-d1 reads.
+var ErrAnswerTooLarge = fmt.Errorf("the Worker's answer is larger than %d MiB, the most blanc-store-d1 reads", maxResponseBytes>>20)
+
 type Error struct {
 	Kind    string
 	Message string
@@ -128,7 +132,7 @@ func (c *Client) Call(ctx context.Context, method string, params json.RawMessage
 		return nil, fmt.Errorf("read the Worker's answer to %s: %w", method, err)
 	}
 	if len(body) > maxResponseBytes {
-		return nil, &Error{Kind: "internal", Message: fmt.Sprintf("the Worker's answer to %s is larger than %d MiB", method, maxResponseBytes>>20)}
+		return nil, fmt.Errorf("%s: %w", method, ErrAnswerTooLarge)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, failure(resp.StatusCode, body)

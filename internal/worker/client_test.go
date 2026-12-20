@@ -125,6 +125,16 @@ func TestCallReportsARequestTooLargeForCloudflareAsInvalid(t *testing.T) {
 	}
 }
 
+func TestCallRefusesAnAnswerLargerThanItReads(t *testing.T) {
+	client, _ := serve(t, 200, `"`+strings.Repeat("x", 64<<20)+`"`)
+
+	_, err := client.Call(context.Background(), "items.by_lists", nil)
+
+	if !errors.Is(err, worker.ErrAnswerTooLarge) {
+		t.Fatalf("err = %v, want ErrAnswerTooLarge", err)
+	}
+}
+
 func TestCallStopsWhenTheContextIsCancelled(t *testing.T) {
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
