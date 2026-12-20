@@ -248,6 +248,41 @@ func TestReadsDoNotWaitForTheSeedButWritesDo(t *testing.T) {
 	}
 }
 
+func TestStatusReadsWaitForTheSeedAndStatusesAllAnswersWithItsResult(t *testing.T) {
+	f := newFixture()
+	f.remote.seedGate = make(chan struct{})
+	f.remote.result = `{"statuses":[{"key":"todo"}]}`
+	f.initialize(t)
+
+	type answer struct {
+		result json.RawMessage
+		err    error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		result, err := f.backend.Handle(context.Background(), "statuses.all", nil)
+		answered <- answer{result, err}
+	}()
+	select {
+	case <-answered:
+		t.Fatal("statuses.all went ahead of the seed")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(f.remote.seedGate)
+
+	got := <-answered
+	if got.err != nil || string(got.result) != f.remote.result {
+		t.Fatalf("statuses.all = %s, %v", got.result, got.err)
+	}
+	if _, err := f.backend.Handle(context.Background(), "statuses.all", nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"statuses.seed", "statuses.all"}
+	if got := f.remote.methods(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("calls = %v, want %v: the first statuses.all is answered by the seed", got, want)
+	}
+}
+
 func TestInitializeRefusesAnotherProtocolVersion(t *testing.T) {
 	f := newFixture()
 
