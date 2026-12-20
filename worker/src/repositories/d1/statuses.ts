@@ -18,6 +18,7 @@ const statusRow = statusRecordSchema.extend({
 const countRow = z.object({ count: z.number() });
 
 const COLUMNS = 'key, name, category, builtin, position';
+const ALL = `SELECT ${COLUMNS} FROM statuses ORDER BY position, key`;
 
 export class D1StatusRepository implements StatusRepository {
   readonly #db: D1Database;
@@ -53,10 +54,7 @@ export class D1StatusRepository implements StatusRepository {
   }
 
   all(): Promise<Status[]> {
-    return queryAll(
-      this.#db.prepare(`SELECT ${COLUMNS} FROM statuses ORDER BY position, key`),
-      statusRow,
-    );
+    return queryAll(this.#db.prepare(ALL), statusRow);
   }
 
   async delete(key: string): Promise<Written<null>> {
@@ -73,13 +71,12 @@ export class D1StatusRepository implements StatusRepository {
     return { value: null, seq: committed.seq };
   }
 
-  // seed inserts the statuses that are missing. Its seq is null when every
+  // seed inserts the statuses that are missing and answers every status, as
+  // stored after it, in the same transaction. Its seq is null when every
   // status was already there.
-  async seed(statuses: readonly Status[]): Promise<Written<null>> {
-    if (statuses.length === 0) return { value: null, seq: null };
-    const { results, seq } = await commit(
-      this.#db,
-      statuses.map((status) =>
+  async seed(statuses: readonly Status[]): Promise<Written<Status[]>> {
+    const { results, seq } = await commit(this.#db, [
+      ...statuses.map((status) =>
         this.#db
           .prepare(
             `INSERT INTO statuses (key, name, category, builtin, position)
@@ -87,9 +84,11 @@ export class D1StatusRepository implements StatusRepository {
           )
           .bind(status.key, status.name, status.category, status.position),
       ),
-    );
+      this.#db.prepare(ALL),
+    ]);
+    const stored = rowsOf(results.pop(), statusRow);
     const inserted = results.reduce((count, result) => count + result.meta.changes, 0);
-    return { value: null, seq: inserted > 0 ? seq : null };
+    return { value: stored, seq: inserted > 0 ? seq : null };
   }
 
   async #usedBy(key: string) {

@@ -22,6 +22,19 @@ describe('statuses', () => {
     assert.deepEqual((await h.ok('statuses.all')).statuses, BUILTIN_STATUSES);
   });
 
+  it('answers every status as stored after the seed', async () => {
+    await h.ok('statuses.create', custom('review'));
+    const extra = { key: 'later', name: 'Later', category: 'open', builtin: true, position: 9 };
+
+    const { statuses } = await h.ok('statuses.seed', { statuses: [...BUILTIN_STATUSES, extra] });
+
+    assert.deepEqual(statuses, (await h.ok('statuses.all')).statuses);
+    assert.deepEqual(
+      statuses.map((s: { key: string }) => s.key),
+      ['todo', 'in-progress', 'done', 'review', 'later'],
+    );
+  });
+
   it('stores a custom status as not built in, after the highest position', async () => {
     const { status } = await h.ok('statuses.create', custom('review'));
 

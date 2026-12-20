@@ -33,5 +33,5 @@ export interface StatusRepository {
   get(key: string): Promise<Status>;
   all(): Promise<Status[]>;
   delete(key: string): Promise<Written<null>>;
-  seed(statuses: readonly Status[]): Promise<Written<null>>;
+  seed(statuses: readonly Status[]): Promise<Written<Status[]>>;
 }
