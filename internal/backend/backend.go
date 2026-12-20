@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -36,14 +37,19 @@ const (
 // once. Writes and status reads wait until the built-in statuses are seeded,
 // so blanc never sees a store without them.
 var (
-	unseededMethods = []string{
+	unseededReads = []string{
 		"lists.get", "lists.find_by_name", "lists.all", "lists.summaries", "items.get", "items.by_lists",
 	}
-	seededMethods = []string{
+	seededReads  = []string{"statuses.get", methodAllStatuses}
+	seededWrites = []string{
 		"lists.create", "lists.update", "lists.delete", "items.create", "items.update", "items.delete",
-		"statuses.create", "statuses.get", "statuses.delete",
+		"statuses.create", "statuses.delete",
 	}
 )
+
+func isRead(method string) bool {
+	return slices.Contains(unseededReads, method) || slices.Contains(seededReads, method)
+}
 
 // route answers a method once initialize has completed.
 type route func(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error)
@@ -87,14 +93,14 @@ func (b *Backend) newRoutes() map[string]route {
 		methodUnsubscribe: func(_ context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
 			return b.unsubscribe(conn.hub, params)
 		},
-		methodAllStatuses: b.allStatuses,
 	}
-	for _, method := range unseededMethods {
+	for _, method := range unseededReads {
 		routes[method] = b.forwarder(method)
 	}
-	for _, method := range seededMethods {
+	for _, method := range slices.Concat(seededReads, seededWrites) {
 		routes[method] = afterSeed(b.forwarder(method))
 	}
+	routes[methodAllStatuses] = b.allStatuses
 	return routes
 }
 
@@ -231,6 +237,10 @@ func translate(method string, err error) *jsonrpc.Error {
 	switch {
 	case errors.As(err, &remoteErr):
 		return fromWorker(method, remoteErr)
+	case errors.Is(err, worker.ErrAnswerTooLarge) && isRead(method):
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "invalid", Message: fmt.Sprintf("%v; read fewer lists or items at a time", err)}
+	case errors.Is(err, worker.ErrAnswerTooLarge):
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: fmt.Sprintf("the write was applied, but %v", err)}
 	case errors.Is(err, context.Canceled):
 		return &jsonrpc.Error{Code: jsonrpc.CodeCancelled, Message: "request cancelled"}
 	case errors.Is(err, context.DeadlineExceeded):
