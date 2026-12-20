@@ -14,6 +14,8 @@ type Stored = { id: number; updated_at: string; created_at: string };
 
 type Subject = {
   key: 'list' | 'item';
+  updateFields: string[];
+  creatorAfterUpdate: string;
   create: string;
   update: string;
   get: string;
@@ -66,6 +68,8 @@ describe('authorship and metadata', () => {
   const subjects = (): Subject[] => [
     {
       key: 'list',
+      updateFields: ['updated_by', 'meta'],
+      creatorAfterUpdate: 'alice',
       create: 'lists.create',
       update: 'lists.update',
       get: 'lists.get',
@@ -80,6 +84,8 @@ describe('authorship and metadata', () => {
     },
     {
       key: 'item',
+      updateFields: ['created_by', 'updated_by', 'meta'],
+      creatorAfterUpdate: 'mallory',
       create: 'items.create',
       update: 'items.update',
       get: 'items.get',
@@ -110,7 +116,7 @@ describe('authorship and metadata', () => {
         }
       });
 
-      it('replaces meta and updated_by on update and never touches created_by or created_at', async () => {
+      it('applies the fields that an update takes and never touches created_at', async () => {
         const stored = await create({ created_by: 'alice', meta: { a: '1', b: '2' } });
         const later = '2026-02-03T04:05:06.654321Z';
 
@@ -127,7 +133,7 @@ describe('authorship and metadata', () => {
 
         const after = await read(stored);
         assert.deepEqual(authorship(after), {
-          created_by: 'alice',
+          created_by: subject.creatorAfterUpdate,
           updated_by: 'bob',
           meta: { b: '3', c: '4' },
         });
@@ -152,12 +158,19 @@ describe('authorship and metadata', () => {
 
         const stale = await h.call(
           subject.update,
-          subject.updateParams(stored, { updated_by: 'bob', meta: { a: '3' } }),
+          subject.updateParams(stored, {
+            created_by: 'mallory',
+            updated_by: 'bob',
+            meta: { a: '3' },
+          }),
         );
 
         assert.equal(stale.body.error.kind, 'conflict');
         const after = await read(stored);
-        assert.deepEqual([after.updated_by, after.meta], ['alice', { a: '2' }]);
+        assert.deepEqual(
+          [after.created_by, after.updated_by, after.meta],
+          ['alice', 'alice', { a: '2' }],
+        );
       });
 
       it('accepts the longest author, 32 keys, and the longest key and value', async () => {
@@ -169,7 +182,7 @@ describe('authorship and metadata', () => {
         assert.deepEqual(authorship(created), { created_by: author, updated_by: author, meta });
       });
 
-      it('requires all three fields on create and the two that change on update', async () => {
+      it('requires all three fields on create and the ones that change on update', async () => {
         const stored = await create();
 
         for (const field of ['created_by', 'updated_by', 'meta']) {
@@ -177,7 +190,7 @@ describe('authorship and metadata', () => {
           assert.equal(reply.status, 422, field);
           assert.match(reply.body.error.message, new RegExp(field), field);
         }
-        for (const field of ['updated_by', 'meta']) {
+        for (const field of subject.updateFields) {
           const reply = await h.call(
             subject.update,
             subject.updateParams(stored, { [field]: undefined }),
@@ -194,7 +207,7 @@ describe('authorship and metadata', () => {
           assert.equal(reply.body.error.kind, 'invalid');
         });
 
-        if ('created_by' in extra) continue;
+        if (!Object.keys(extra).every((field) => subject.updateFields.includes(field))) continue;
         it(`answers invalid for ${name} on update`, async () => {
           const stored = await create();
 

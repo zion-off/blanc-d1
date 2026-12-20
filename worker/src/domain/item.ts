@@ -28,7 +28,7 @@ export type Item = z.output<typeof itemSchema>;
 export const newItemSchema = itemSchema.omit({ id: true });
 export type NewItem = z.output<typeof newItemSchema>;
 
-export const itemUpdateSchema = itemSchema.omit({ created_at: true, created_by: true });
+export const itemUpdateSchema = itemSchema.omit({ created_at: true });
 export type ItemUpdate = z.output<typeof itemUpdateSchema>;
 
 export const guardedItemUpdateSchema = z.object({
