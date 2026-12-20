@@ -19,11 +19,13 @@ Every request carries `Authorization: Bearer <token>`. The Worker compares it in
 
 ## API
 
-Every store method is a `POST` to `/v1/<method>`. The body is the method's parameters as JSON, as the [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) defines them, and the response is the method's result, or `null` when it has none. The methods are `lists.create`, `lists.get`, `lists.find_by_name`, `lists.all`, `lists.summaries`, `lists.update`, `lists.delete`, `items.create`, `items.get`, `items.by_list`, `items.update`, `items.delete`, `statuses.create`, `statuses.get`, `statuses.all`, `statuses.delete` and `statuses.seed`. `statuses.seed` inserts the built-in statuses that are missing and can be repeated safely. `lists.update` and `items.update` also carry `expected_updated_at`, the `updated_at` the caller read, and change the record only if it still has that value; otherwise the answer is `conflict`, or `not_found` when the record is gone.
+Every store method is a `POST` to `/v1/<method>`. The body is the method's parameters as JSON, as version 2 of the [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) defines them, and the response is the method's result, or `null` when it has none. The methods are `lists.create`, `lists.get`, `lists.find_by_name`, `lists.all`, `lists.summaries`, `lists.update`, `lists.delete`, `items.get`, `items.by_lists`, `items.create`, `items.update`, `items.delete`, `statuses.create`, `statuses.get`, `statuses.all`, `statuses.delete` and `statuses.seed`. `statuses.seed` inserts the built-in statuses that are missing and can be repeated safely. `lists.update` and each entry of `items.update` carry `expected_updated_at`, the `updated_at` the caller read, and change the record only if it still has that value; otherwise the answer is `conflict`, or `not_found` when the record is gone.
+
+`items.by_lists` reads any number of lists in one query. `items.create`, `items.update` and `items.delete` take a batch and apply all of it or none of it. The Worker picks the rank of every item it places with a port of blanc's rank algorithm (`worker/src/domain/rank`). A write reads the lists it places items in, works out the ranks, and writes in one D1 batch that stops if those lists changed in between; it then waits a short random time, reads them again and retries. Busy lists never make a write fail with `conflict`, which means only a stale `expected_updated_at`. An edit that places nothing is one D1 batch. Ids of deleted lists and items are never given out again. The protocol sets no size limit; a request too large for one D1 value (2,000,000 bytes) or for Cloudflare, or a read whose answer is larger than `blanc-store-d1` reads (64 MiB), is answered with `invalid` naming the limit.
 
 `GET /v1/health` reports whether the database answers a query.
 
-A failure has the body `{ "error": { "kind": "...", "message": "..." } }`.
+A failure has the body `{ "error": { "kind": "...", "message": "..." } }`. When an entry of a batch failed, the error also has `index`, its position in the batch, and, except for `items.create`, `id`, the item it names. The Worker checks the whole request before it applies any entry, so a malformed entry is named even when an earlier one would fail.
 
 | Kind | Status |
 | --- | --- |
@@ -50,13 +52,17 @@ A migration is named `0002_description.sql`: four digits, an underscore, then le
 
 ## Change feed
 
-`GET /v1/changes` with `Upgrade: websocket` and the bearer token opens a feed. The client sends its scope as a JSON text message, `{"all_lists": false, "list_ids": [1, 2]}`, whenever it changes (at most 100 list ids). The Worker sends one text message per change, `{"entity": "item", "op": "updated", "list_id": 1, "ref": "7"}`, where `entity` is `list`, `item` or `status` and `op` is `created`, `updated` or `deleted`. A new connection has an empty scope. Changes to lists and statuses always arrive, and changes to items arrive only for the lists in the scope, or for every list when `all_lists` is true. A scope the Worker cannot read closes the connection.
+`GET /v1/changes` with `Upgrade: websocket` and the bearer token opens a feed. The client sends its scope as a JSON text message, `{"all_lists": false, "list_ids": [1, 2]}`, whenever it changes (at most 100 list ids). Changes to lists and statuses always arrive, and changes to items arrive only for the lists in the scope, or for every list when `all_lists` is true. A scope the Worker cannot read closes the connection.
 
-Triggers record every change in the `changes` table in the same transaction as the write. After the response is sent, the write tells one Durable Object, which reads the recorded changes, passes them on to the connected clients and deletes them. The feed does not replay: a client hears what is committed after it connects, and reloads after it reconnects. A change can arrive twice when the Durable Object restarts while delivering. `blanc-store-d1` reconnects with a growing delay and sends blanc a `resync` after each reconnect.
+The Worker sends one text message per change, `{"seq": 12, "change": {...}}`, where `change` is the store protocol's change: `entity`, `op`, `list_id`, `ref`, the record as stored for a create or an update, and `previous_list_id` for an item moved to another list. A new connection first gets `{"seq": 11}`, the position it starts from, and hears the changes committed after it. A connection that watches some lists also gets `{"seq": N}` when the last changes it skipped were outside its scope, so after a drop it resumes from there.
+
+Triggers record every change, with the record, in the `changes` table in the same transaction as the write. After the response is sent, the write tells one Durable Object the `seq` it reached, and the Durable Object relays the new changes to the connected clients. With nobody connected it reads nothing. Changes stay in the table for a day, at most the newest 2,000, so a client that reconnects with `?after=SEQ` (the last `seq` it heard) and sends its scope gets what it missed. When the table no longer reaches back that far, the client gets `{"seq": 30, "resync": true}` instead and reloads. `blanc-store-d1` reconnects at once after a connection that held, then with a growing delay, and sends blanc a `resync` only when the Worker asks for one or the connection never learned its position. A change can arrive twice when the Durable Object restarts while delivering.
+
+Whenever the D1 database is recreated or its `changes` table dropped, give the change feed Durable Object empty storage too: add a migration step that deletes its class and creates it under a new name, in `worker/wrangler.jsonc` and in the Worker's `migrations` in `infra/main.tf`, and point the `FEED` binding at the new name in both. Otherwise a client whose last `seq` lies below the new table's head resumes in the new numbering and misses its first changes until it reloads.
 
 ## Using it with blanc
 
-`blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md) on standard input and output into HTTPS calls to the Worker. Install the latest release, for Linux or macOS on amd64 or arm64, under `~/.local/bin`:
+`blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md), version 2, on standard input and output into HTTPS calls to the Worker. It answers `initialize` without waiting for the Worker and seeds the built-in statuses blanc sends in the background; reads go ahead at once, and writes wait for the seed. Install the latest release, for Linux or macOS on amd64 or arm64, under `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/zion-off/blanc-d1/main/install.sh | sh
@@ -80,15 +86,16 @@ The options can also come from `BLANC_STORE_URL` and `BLANC_STORE_TOKEN`. The ad
 
 | Path | What is in it |
 | --- | --- |
-| `worker/` | The Cloudflare Worker, in TypeScript. |
+| `worker/` | The Cloudflare Worker, in TypeScript, and the D1 migrations in `worker/migrations`. |
 | `cmd/blanc-store-d1`, `internal/` | The Go program that blanc starts. `jsonrpc` serves the protocol, `worker` calls the Worker, `feed` keeps the change feed connections and `backend` ties them together. |
+| `tools/foldtable` | Generates the Worker's case-folding table from Go's Unicode tables. |
 | `scripts/conformance.sh` | Runs blanc's conformance suite against the program and a local Worker. |
 | `infra/` | The Terraform that deploys the Worker and its D1 database. |
 | `install.sh`, `scripts/test-install.sh` | The script that installs a release of the program, and its test. |
-| `Makefile` | Builds the program and packages it as a release archive. |
+| `Makefile` | Builds the program and packages it as a release archive, copies blanc's rank test vectors and writes the case-folding table. |
 | `.github/workflows/` | `ci` checks every pull request. `deploy` applies the D1 migrations, builds the Worker and applies the Terraform on a push to `main`. `release` publishes a GitHub release of the program when `VERSION` changes on `main`. `install` checks the install script. |
 
-Inside `worker/src`, `http/` holds the routes and middleware, `services/` the application logic, `repositories/` the D1 access, `feed/` the change feed and `auth/` the credential check. Services depend on interfaces, and `container.ts` is the only place that wires them to D1.
+Inside `worker/src`, `http/` holds the routes and middleware, `domain/` the records, the rank algorithm and the planning of batch writes, `services/` the application logic, `repositories/` the D1 access, `feed/` the change feed and `auth/` the credential check. Services depend on interfaces, and `container.ts` is the only place that wires them to D1.
 
 ## Development
 
@@ -109,11 +116,13 @@ To run the Worker locally against a local D1, copy `.dev.vars.example` to `.dev.
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/v1/health
 ```
 
+Two files come from elsewhere. `worker/test/fixtures/rank-vectors.json` holds blanc's rank test vectors, which the tests replay against the port; `make vectors BLANC=path/to/blanc` copies them again and records the blanc commit in `rank-vectors.commit`. `worker/src/domain/foldTable.ts` is the case folding of blanc's `domain.FoldCase`, generated from Go's Unicode tables; `make fold-table` writes it again, and `go test ./...` fails while it is out of date.
+
 The Go program has its own tests, and a script checks the whole chain with blanc's conformance suite. It starts a fresh local Worker for every case, so it needs the dependencies of `worker/` installed and the `blanc-store-check` tool from the blanc repository:
 
 ```sh
 go test ./...
-go install github.com/zion-off/blanc/cmd/blanc-store-check@latest
+go install github.com/zion-off/blanc/cmd/blanc-store-check@issue-36
 go build -o bin/blanc-store-d1 ./cmd/blanc-store-d1
 ./scripts/conformance.sh
 ```
