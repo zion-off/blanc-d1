@@ -18,6 +18,21 @@ describe('relations between lists, items and statuses', () => {
     assert.deepEqual((await h.ok('items.get', { ids: [item.id] })).items, []);
   });
 
+  it('never gives a new list or item the id of a deleted one', async () => {
+    const { list: kept } = await h.ok('lists.create', listParams('Kept'));
+    const { list: gone } = await h.ok('lists.create', listParams('Gone'));
+    await h.item(kept.id, 'kept');
+    const goneItem = await h.item(kept.id, 'gone');
+
+    await h.ok('lists.delete', { id: gone.id });
+    await h.ok('items.delete', { ids: [goneItem.id] });
+    const { list } = await h.ok('lists.create', listParams('New'));
+    const item = await h.item(kept.id, 'new');
+
+    assert.ok(list.id > gone.id);
+    assert.ok(item.id > goneItem.id);
+  });
+
   it('summarises every list, including empty and archived ones, by status category', async () => {
     const { list: work } = await h.ok('lists.create', listParams('Work'));
     const { list: empty } = await h.ok('lists.create', listParams('Empty', { archived: true }));
