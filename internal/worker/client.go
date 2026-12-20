@@ -20,6 +20,17 @@ const (
 	requestTimeout   = 2 * time.Minute
 )
 
+// keepalive is how idle HTTP/2 connections are checked: a connection that
+// has been silent for sendPing is pinged, and closed when the ping is not
+// answered within timeout, so a request after a connection died while the
+// machine slept goes out on a new one instead of waiting for
+// requestTimeout.
+type keepalive struct {
+	sendPing, timeout time.Duration
+}
+
+var defaultKeepalive = keepalive{sendPing: 15 * time.Second, timeout: 5 * time.Second}
+
 type Error struct {
 	Kind    string
 	Message string
@@ -43,9 +54,15 @@ func New(rawURL, token string, httpClient *http.Client) (*Client, error) {
 		return nil, errors.New("store.d1.token must be set and must not contain whitespace")
 	}
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: requestTimeout}
+		httpClient = &http.Client{Timeout: requestTimeout, Transport: newTransport(defaultKeepalive)}
 	}
 	return &Client{base: base, host: base.Host, token: token, http: httpClient}, nil
+}
+
+func newTransport(k keepalive) *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.HTTP2 = &http.HTTP2Config{SendPingTimeout: k.sendPing, PingTimeout: k.timeout}
+	return transport
 }
 
 func parseURL(raw string) (*url.URL, error) {
