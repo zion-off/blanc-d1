@@ -1,6 +1,160 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { retryDelay } from '../src/repositories/d1/contention.ts';
+import { beforeEach, describe, it } from 'node:test';
+import { DomainError } from '../src/domain/errors.ts';
+import { PLACEMENT_BUDGET_MS, retryDelay } from '../src/repositories/d1/contention.ts';
+import { D1ItemRepository } from '../src/repositories/d1/items.ts';
+import { createHarness, type Harness, listParams, newItem, TIME } from './support/harness.ts';
+
+type Stored = {
+  id: number;
+  list_id: number;
+  title: string;
+  rank: string;
+  updated_at: string;
+  updated_by: string;
+};
+
+describe('placement', () => {
+  let h: Harness;
+  let listId: number;
+
+  beforeEach(async () => {
+    h = await createHarness();
+    listId = (await h.ok('lists.create', listParams('Work'))).list.id;
+  });
+
+  // stored inserts items with the given ranks directly, as data written some
+  // other way can have them.
+  async function stored(...ranks: string[]): Promise<Stored[]> {
+    const items = [];
+    for (const [i, rank] of ranks.entries()) {
+      await h.db
+        .prepare(
+          `INSERT INTO items (list_id, title, status, rank, created_at, updated_at, updated_by)
+           VALUES (?, ?, 'todo', ?, ?, ?, 'bob')`,
+        )
+        .bind(listId, `item ${i}`, rank, TIME, TIME)
+        .run();
+      items.push(await h.stored(i + 1));
+    }
+    return items;
+  }
+
+  it('spreads a tie it places into, and reports the respaced items once each', async () => {
+    const [first, second, third] = await stored('a0', 'a0', 'a0');
+    const updatedAt = '2026-02-03T04:05:06Z';
+
+    const reply = await h.ok('items.create', {
+      list_id: listId,
+      placement: { position: 'after', anchor_id: first!.id },
+      items: [newItem('new', { updated_at: updatedAt, updated_by: 'alice' })],
+    });
+
+    assert.deepEqual(await h.titles(listId), ['item 0', 'new', 'item 1', 'item 2']);
+    assert.equal(reply.items[0].rank, 'a0V');
+    assert.deepEqual(
+      reply.respaced.map((item: Stored) => [item.id, item.rank]),
+      [
+        [second!.id, 'a1'],
+        [third!.id, 'a2'],
+      ],
+    );
+    for (const item of reply.respaced) {
+      assert.equal(item.updated_at, '2026-02-03T04:05:06.000001Z');
+      assert.equal(item.updated_by, 'bob');
+      assert.deepEqual(await h.stored(item.id), item);
+    }
+  });
+
+  it('dates a respaced item one microsecond after its own updated_at when that is later', async () => {
+    const [first] = await stored('a0', 'a0');
+
+    const reply = await h.ok('items.create', {
+      list_id: listId,
+      placement: { position: 'after', anchor_id: first!.id },
+      items: [newItem('new', { updated_at: '2020-01-01T00:00:00Z' })],
+    });
+
+    for (const item of reply.respaced) assert.equal(item.updated_at, '2026-01-02T03:04:05.123457Z');
+  });
+
+  it('places items written to one list at once without answering conflict', async () => {
+    const items = new D1ItemRepository(h.db);
+    const writes = await Promise.allSettled(
+      Array.from({ length: 60 }, (_, i) =>
+        items.create(listId, { position: 'bottom' }, [newItem(`item ${i}`)]),
+      ),
+    );
+
+    assert.deepEqual(
+      writes.filter((write) => write.status === 'rejected'),
+      [],
+    );
+    assert.equal(new Set((await h.titles(listId)).map(String)).size, 60);
+    const { results } = await h.db
+      .prepare('SELECT rank FROM items WHERE list_id = ? GROUP BY rank HAVING count(*) > 1')
+      .bind(listId)
+      .all();
+    assert.deepEqual(results, []);
+  });
+
+  it('gives up with an internal error, not conflict, when the list never stops changing', async () => {
+    await h.item(listId, 'first');
+    const batch = h.db.batch.bind(h.db);
+    h.db.batch = (async (statements: D1PreparedStatement[]) => {
+      const results = await batch(statements);
+      await batch([
+        h.db
+          .prepare('UPDATE lists SET order_version = order_version + 1 WHERE id = ?')
+          .bind(listId),
+      ]);
+      return results;
+    }) as D1Database['batch'];
+    let clock = 0;
+    const items = new D1ItemRepository(h.db, {
+      pause: async () => {},
+      now: () => (clock += PLACEMENT_BUDGET_MS / 4),
+    });
+
+    await assert.rejects(
+      items.create(listId, { position: 'bottom' }, [newItem('last')]),
+      (error) => error instanceof Error && !(error instanceof DomainError),
+    );
+    assert.deepEqual(await h.titles(listId), ['first']);
+  });
+
+  // interfereOnce inserts an item at rank a1 of list right after the next
+  // batch, the way another writer could between a read and a write.
+  function interfereOnce(list: number): void {
+    const batch = h.db.batch.bind(h.db);
+    let interfered = false;
+    h.db.batch = (async (statements: D1PreparedStatement[]) => {
+      const results = await batch(statements);
+      if (!interfered) {
+        interfered = true;
+        await batch([
+          h.db
+            .prepare(
+              `INSERT INTO items (list_id, title, status, rank, created_at, updated_at)
+               VALUES (?, 'sneaky', 'todo', 'a1', ?, ?)`,
+            )
+            .bind(list, TIME, TIME),
+        ]);
+      }
+      return results;
+    }) as D1Database['batch'];
+  }
+
+  it('plans again when another write changes the list between its read and its write', async () => {
+    await h.item(listId, 'first');
+    interfereOnce(listId);
+
+    const { items } = await h.ok('items.create', { list_id: listId, items: [newItem('last')] });
+
+    assert.equal(items[0].rank, 'a2');
+    assert.deepEqual(await h.titles(listId), ['first', 'sneaky', 'last']);
+  });
+});
 
 describe('retryDelay', () => {
   it('waits a random time up to a cap that doubles with each attempt', () => {
