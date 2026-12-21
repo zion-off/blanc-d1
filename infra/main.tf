@@ -45,7 +45,7 @@ locals {
     { name = "DB", type = "d1", id = cloudflare_d1_database.blanc_d1.id },
     { name = "TOKEN", type = "secret_text", text = var.token },
     { name = "TOKEN_NEXT", type = "secret_text", text = var.token_next },
-    { name = "FEED", type = "durable_object_namespace", class_name = "ChangeFeed" },
+    { name = "FEED", type = "durable_object_namespace", class_name = "ChangeRelay" },
     { name = "RL_AUTH", type = "ratelimit", namespace_id = "6711", simple = { limit = 10, period = 60 } },
   ]
 }
@@ -65,9 +65,14 @@ resource "cloudflare_workers_script" "blanc_d1" {
 
   bindings = [for binding in local.bindings : binding if binding.name != "TOKEN_NEXT" || nonsensitive(var.token_next != "")]
 
+  # The change feed stores the last seq it relayed, so whenever the D1 database
+  # is recreated its class is deleted and the feed moves to a class with a new
+  # name and empty storage, as in worker/wrangler.jsonc.
   migrations = {
-    new_tag            = "v1"
-    new_sqlite_classes = ["ChangeFeed"]
+    old_tag            = "v1"
+    new_tag            = "v2"
+    deleted_classes    = ["ChangeFeed"]
+    new_sqlite_classes = ["ChangeRelay"]
   }
 
   observability = {

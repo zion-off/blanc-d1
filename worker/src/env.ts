@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChangeFeed } from './feed/changeFeed.ts';
+import type { ChangeRelay } from './feed/changeRelay.ts';
 
 export const MIN_TOKEN_LENGTH = 32;
 
@@ -13,7 +13,7 @@ export type Config = z.output<typeof configSchema>;
 
 export type Bindings = z.input<typeof configSchema> & {
   DB: D1Database;
-  FEED: DurableObjectNamespace<ChangeFeed>;
+  FEED: DurableObjectNamespace<ChangeRelay>;
   RL_AUTH: RateLimit;
 };
 

@@ -1,12 +1,12 @@
 import type { ChangeAnnouncer, SubscriberGateway } from '../domain/feed.ts';
-import type { ChangeFeed } from './changeFeed.ts';
+import type { ChangeRelay } from './changeRelay.ts';
 
 const FEED_NAME = 'feed';
 
 export class DurableObjectAnnouncer implements ChangeAnnouncer {
-  readonly #feeds: DurableObjectNamespace<ChangeFeed>;
+  readonly #feeds: DurableObjectNamespace<ChangeRelay>;
 
-  constructor(feeds: DurableObjectNamespace<ChangeFeed>) {
+  constructor(feeds: DurableObjectNamespace<ChangeRelay>) {
     this.#feeds = feeds;
   }
 
@@ -16,9 +16,9 @@ export class DurableObjectAnnouncer implements ChangeAnnouncer {
 }
 
 export class DurableObjectGateway implements SubscriberGateway {
-  readonly #feeds: DurableObjectNamespace<ChangeFeed>;
+  readonly #feeds: DurableObjectNamespace<ChangeRelay>;
 
-  constructor(feeds: DurableObjectNamespace<ChangeFeed>) {
+  constructor(feeds: DurableObjectNamespace<ChangeRelay>) {
     this.#feeds = feeds;
   }
 
