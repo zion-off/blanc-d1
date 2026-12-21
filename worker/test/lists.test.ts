@@ -118,6 +118,19 @@ describe('lists', () => {
     assert.equal(list.created_at, stamp);
   });
 
+  it('answers the instants it keeps as RFC 3339 timestamps, before 1970 too', async () => {
+    const stamp = '1969-12-31T23:59:59.5Z';
+
+    const { list } = await h.ok(
+      'lists.create',
+      listParams('Old', { archived: true, created_at: stamp, updated_at: stamp }),
+    );
+
+    assert.equal(list.activity_at, stamp);
+    assert.equal(list.archived_at, stamp);
+    assert.deepEqual((await h.ok('lists.get', { id: list.id })).list, list);
+  });
+
   it('deletes a list and reports an unknown one', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
 

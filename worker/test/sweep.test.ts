@@ -125,6 +125,23 @@ describe('lists.sweep', () => {
     ]);
   });
 
+  it('compares instants before 1970 with a fraction by time', async () => {
+    const archivedAt = '1969-12-31T23:59:59.7Z';
+    const list = await create('Old', {
+      archived: true,
+      created_at: archivedAt,
+      updated_at: archivedAt,
+    });
+
+    assert.deepEqual(
+      (await sweep({ delete_archived_before: '1969-12-31T23:59:59.2Z' })).deleted,
+      [],
+    );
+    assert.deepEqual((await sweep({ delete_archived_before: '1969-12-31T23:59:59.8Z' })).deleted, [
+      list.id,
+    ]);
+  });
+
   it('is one D1 batch', async () => {
     await create('Idle');
     await create('Expired', { archived: true });

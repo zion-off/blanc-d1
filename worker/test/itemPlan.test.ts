@@ -112,6 +112,7 @@ describe('microsecondAfter', () => {
       '2026-01-01T00:00:01.000000999Z',
     );
     assert.equal(microsecondAfter('2026-01-01T00:00:00.123Z'), '2026-01-01T00:00:00.123001Z');
+    assert.equal(microsecondAfter('1969-12-31T23:59:59.5Z'), '1969-12-31T23:59:59.500001Z');
   });
 });
 
