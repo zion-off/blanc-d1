@@ -52,4 +52,19 @@ export class D1ChangeLog implements ChangeLog {
     const [{ trimmed_through, head }] = rowsOf(bounds, boundsRow) as [z.output<typeof boundsRow>];
     return { trimmedThrough: trimmed_through, head, changes: rowsOf(changes, changeRow) };
   }
+
+  async trim(olderThan: number, keep: number): Promise<boolean> {
+    const [, , remaining] = await this.#db.batch([
+      this.#db
+        .prepare(
+          `UPDATE change_log SET trimmed_through = MAX(trimmed_through,
+             COALESCE((SELECT MAX(seq) FROM changes WHERE recorded_at < ?), 0),
+             COALESCE((SELECT MAX(seq) FROM changes), 0) - ?)`,
+        )
+        .bind(olderThan, keep),
+      this.#db.prepare('DELETE FROM changes WHERE seq <= (SELECT trimmed_through FROM change_log)'),
+      this.#db.prepare('SELECT EXISTS (SELECT 1 FROM changes) AS remaining'),
+    ]);
+    return rowsOf(remaining, z.object({ remaining: z.number() }))[0]?.remaining === 1;
+  }
 }
