@@ -73,7 +73,7 @@ type fakeDialer struct {
 
 func newFakeDialer() *fakeDialer { return &fakeDialer{conns: make(chan *fakeConn, 16)} }
 
-func (d *fakeDialer) Dial(ctx context.Context) (feed.Conn, error) {
+func (d *fakeDialer) Dial(ctx context.Context, _ feed.Cursor) (feed.Conn, error) {
 	d.mu.Lock()
 	block := d.block
 	d.mu.Unlock()

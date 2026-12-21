@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,10 +22,16 @@ const (
 	maxErrorBody     = 1024
 )
 
-func (c *Client) Dial(ctx context.Context) (feed.Conn, error) {
+// Dial opens the change feed. With a known cursor the Worker resumes after
+// it, sending what was missed.
+func (c *Client) Dial(ctx context.Context, from feed.Cursor) (feed.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, c.base.JoinPath("v1", "changes").String(), &websocket.DialOptions{
+	endpoint := c.base.JoinPath("v1", "changes")
+	if from.Known {
+		endpoint.RawQuery = url.Values{"after": {strconv.FormatInt(from.Seq, 10)}}.Encode()
+	}
+	conn, resp, err := websocket.Dial(ctx, endpoint.String(), &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + c.token}},
 	})
 	if err != nil {

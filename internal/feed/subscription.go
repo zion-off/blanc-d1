@@ -172,7 +172,7 @@ func (s *subscription) reconnect() bool {
 			return false
 		case <-time.After(wait):
 		}
-		conn, err := s.hub.dialer.Dial(s.ctx)
+		conn, err := s.hub.dialer.Dial(s.ctx, Cursor{})
 		if err != nil {
 			s.log.Warn("change feed not reachable", "attempt", attempt, "retry_in", s.hub.backoff.next(wait), "error", err)
 			continue

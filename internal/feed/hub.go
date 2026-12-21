@@ -23,8 +23,9 @@ type Conn interface {
 	Close() error
 }
 
+// Dialer opens a connection to the change feed that resumes from a cursor.
 type Dialer interface {
-	Dial(ctx context.Context) (Conn, error)
+	Dial(ctx context.Context, from Cursor) (Conn, error)
 }
 
 type Notifier interface {
@@ -93,7 +94,7 @@ func (h *Hub) dial(ctx context.Context) (Conn, error) {
 	defer cancel()
 	stop := context.AfterFunc(h.ctx, cancel)
 	defer stop()
-	return h.dialer.Dial(ctx)
+	return h.dialer.Dial(ctx, Cursor{})
 }
 
 func (h *Hub) Watch(id string, scope Scope) {
