@@ -40,11 +40,18 @@ function toNanoseconds(value: string): bigint {
   return seconds * NANOS_PER_SECOND + nanos;
 }
 
-// fixed writes an instant in UTC with all nine fraction digits.
+// fixed writes an instant in UTC with all nine fraction digits. BigInt
+// division truncates toward zero, so an instant before 1970 is floored to
+// its second here, keeping the fraction positive.
 function fixed(nanoseconds: bigint): string {
-  const seconds = nanoseconds / NANOS_PER_SECOND;
+  let seconds = nanoseconds / NANOS_PER_SECOND;
+  let rest = nanoseconds % NANOS_PER_SECOND;
+  if (rest < 0n) {
+    rest += NANOS_PER_SECOND;
+    seconds -= 1n;
+  }
   const whole = new Date(Number(seconds) * 1000).toISOString().replace(/\.\d+Z$/, '');
-  const fraction = String(nanoseconds % NANOS_PER_SECOND).padStart(FRACTION_DIGITS, '0');
+  const fraction = String(rest).padStart(FRACTION_DIGITS, '0');
   return `${whole}.${fraction}Z`;
 }
 
