@@ -15,7 +15,8 @@ import {
   MAX_META_VALUE_LENGTH,
 } from '../src/domain/authorship.ts';
 import { MAX_NAME_LENGTH, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from '../src/domain/fields.ts';
-import { BATCH_SIZE, ChangePump, type RelayPosition } from '../src/feed/pump.ts';
+import { ChangePump, type RelayPosition } from '../src/feed/pump.ts';
+import { BATCH_SIZE } from '../src/feed/relay.ts';
 import { encode, SocketSubscriber, type Socket } from '../src/feed/subscriber.ts';
 
 const item = (list_id: number, previous_list_id?: number): Change => ({
@@ -34,6 +35,7 @@ const list = (id: number): Change => ({
 
 class MemoryLog implements ChangeLog {
   rows: RecordedChange[] = [];
+  trimmedThrough = 0;
   reads = 0;
   failNextRead = false;
   #next = 1;
@@ -50,7 +52,7 @@ class MemoryLog implements ChangeLog {
   async read(after: number, limit: number): Promise<LogWindow> {
     this.reads++;
     const window = {
-      trimmedThrough: 0,
+      trimmedThrough: this.trimmedThrough,
       head: this.head,
       changes: this.rows.filter((row) => row.seq > after).slice(0, limit),
     };
@@ -59,6 +61,11 @@ class MemoryLog implements ChangeLog {
     await Promise.resolve();
     if (fail) throw new Error('database unavailable');
     return window;
+  }
+
+  trimThrough(seq: number): void {
+    this.trimmedThrough = seq;
+    this.rows = this.rows.filter((row) => row.seq > seq);
   }
 }
 
@@ -306,6 +313,43 @@ describe('ChangePump', () => {
 
     assert.equal(socket.sent.length, BATCH_SIZE * 2 + 1);
     assert.equal(log.reads, 3);
+  });
+
+  it('asks live subscribers to resync when changes were trimmed before they were relayed', async () => {
+    const log = new MemoryLog();
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
+    log.append(list(1), list(2), list(3));
+    log.trimThrough(2);
+
+    await pump.drain();
+
+    assert.deepEqual(socket.sent, [{ seq: 3, resync: true }]);
+    assert.equal(pump.delivered, 3);
+  });
+
+  it('starts over with a resync when the log restarted below what it delivered', async () => {
+    const log = new MemoryLog();
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub], { known: 50, delivered: 50 });
+    log.append(list(1));
+
+    await pump.drain();
+
+    assert.deepEqual(socket.sent, [{ seq: 1, resync: true }]);
+    assert.deepEqual([pump.known, pump.delivered], [1, 1]);
+  });
+
+  it('finds out at the next write that the log restarted below what it delivered', async () => {
+    const log = new MemoryLog();
+    const { socket, sub } = subscriber(50, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub], { known: 50, delivered: 50 });
+    log.append(list(1), list(2));
+
+    await pump.announce(2);
+
+    assert.deepEqual(socket.sent, [{ seq: 2, resync: true }]);
+    assert.deepEqual([pump.known, pump.delivered], [2, 2]);
   });
 
   it('reports a failed read and relays the changes on the next drain', async () => {

@@ -1,7 +1,6 @@
-import type { ChangeLog } from '../domain/change.ts';
-import { encode, type EncodedChange, type Subscriber } from './subscriber.ts';
-
-export const BATCH_SIZE = 500;
+import type { ChangeLog, LogWindow } from '../domain/change.ts';
+import { relay } from './relay.ts';
+import type { EncodedChange, Subscriber } from './subscriber.ts';
 
 // RelayPosition is how far the change log has got: known is the highest seq
 // a write announced, delivered the seq up to which every change was relayed
@@ -43,7 +42,9 @@ export class ChangePump {
   }
 
   // announce learns that the log reached seq. Without live subscribers there
-  // is nobody to relay to, so it reads nothing.
+  // is nobody to relay to, so it reads nothing. A seq below what was
+  // delivered was relayed already, unless the log restarted, which a drain
+  // finds out.
   announce(seq: number): Promise<void> {
     this.#position.known = Math.max(this.#position.known, seq);
     if (this.#audience.live().length === 0) {
@@ -71,13 +72,23 @@ export class ChangePump {
   }
 
   async #drain(): Promise<void> {
-    let full: boolean;
-    do {
-      this.#again = false;
-      const window = await this.#log.read(this.#position.delivered, BATCH_SIZE);
-      full = window.changes.length === BATCH_SIZE;
-      this.#relay(encode(window.changes));
-    } while (full || this.#again);
+    const position = this.#position;
+    this.#again = false;
+    await relay(this.#log, {
+      get after() {
+        return position.delivered;
+      },
+      get goal() {
+        return position.delivered;
+      },
+      lost: (window) => this.#resyncAll(window),
+      pass: (changes) => this.#relay(changes),
+      more: (full) => {
+        const more = full || this.#again;
+        this.#again = false;
+        return more;
+      },
+    });
   }
 
   #relay(changes: readonly EncodedChange[]): void {
@@ -86,6 +97,18 @@ export class ChangePump {
     for (const subscriber of this.#audience.live()) subscriber.deliver(changes);
     this.#advance(last.seq);
     console.debug('changes relayed', { count: changes.length, through: last.seq });
+  }
+
+  #resyncAll(window: LogWindow): void {
+    console.warn('the change log lost changes before they were relayed; asking for a resync', {
+      delivered: this.#position.delivered,
+      trimmed_through: window.trimmedThrough,
+      head: window.head,
+    });
+    for (const subscriber of this.#audience.live()) subscriber.resync(window.head);
+    this.#position.known = window.head;
+    this.#position.delivered = window.head;
+    this.#store.save(this.#position);
   }
 
   #advance(seq: number): void {
