@@ -46,13 +46,6 @@ func (w *workerScope) current() Conn {
 	return w.conn
 }
 
-// follows tells whether conn is the connection in use.
-func (w *workerScope) follows(conn Conn) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return conn == w.conn
-}
-
 // send records that scope is being sent on the connection in use, and
 // returns that connection, or nil when there is none.
 func (w *workerScope) send(scope Scope) Conn {

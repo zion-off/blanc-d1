@@ -189,7 +189,7 @@ func (s *subscription) pump(conn Conn) {
 // have replaced. They are left for the next connection, which resumes after
 // the last message received on the connection in use and sends them again.
 func (s *subscription) receive(conn Conn, payload []byte) {
-	if !s.worker.follows(conn) {
+	if s.worker.current() != conn {
 		return
 	}
 	msg, r, err := parseMessage(payload)
