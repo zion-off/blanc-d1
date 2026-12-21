@@ -28,6 +28,7 @@ DROP TABLE IF EXISTS change_log;
 DROP TABLE IF EXISTS items;
 DROP TABLE IF EXISTS lists;
 DROP TABLE IF EXISTS statuses;
+DROP TABLE IF EXISTS settings;
 
 -- The run-time migrator of blanc-store-d1 0.3.0 records its migrations here.
 -- A 0.3.0 Worker still serving while this deploy runs must find all of them
@@ -140,6 +141,17 @@ CREATE VIEW write_guard AS SELECT 1 AS held WHERE 0;
 CREATE TRIGGER write_guard_check INSTEAD OF INSERT ON write_guard BEGIN
   SELECT RAISE(ABORT, 'blanc: snapshot changed') WHERE NEW.held IS NOT 1;
 END;
+
+-- The store's one row of settings: the days after which blanc archives an
+-- idle list and deletes an archived one, NULL until set. The store keeps
+-- them for blanc and does not act on them.
+CREATE TABLE settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  archive_after_days INTEGER CHECK (archive_after_days >= 0),
+  delete_after_days INTEGER CHECK (delete_after_days >= 0)
+);
+
+INSERT INTO settings (id) VALUES (1);
 
 -- Every change, with the record as stored right after it, in commit order.
 -- The change feed keeps rows for a while after delivering them, so a client
