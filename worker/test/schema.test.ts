@@ -109,13 +109,20 @@ describe('migrations', () => {
     await db.exec(
       `INSERT INTO statuses (key, name, category, builtin, position) VALUES ('todo', 'To do', 'open', 1, 0);
        INSERT INTO lists (name, name_fold, activity_at, created_at, updated_at)
-       VALUES ('Work', 'WORK', 't', 't', 't');`,
+       VALUES ('Work', 'WORK', 't', 't', 't');
+       UPDATE settings SET archive_after_days = 3, delete_after_days = 4;`,
     );
 
     await migrate(db);
 
     assert.deepEqual(await schema(db), before);
     assert.deepEqual(await rowCounts(db), counts);
+    assert.deepEqual(
+      {
+        ...(await db.prepare('SELECT archive_after_days, delete_after_days FROM settings').first()),
+      },
+      { archive_after_days: null, delete_after_days: null },
+    );
     assert.deepEqual(await recordedMigrations(db), MIGRATIONS_0_3_0);
   });
 
