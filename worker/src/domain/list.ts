@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { authorshipShape } from './authorship.ts';
 import { id, MAX_NAME_LENGTH, timestamp } from './fields.ts';
+import type { Written } from './written.ts';
 
 export const listSchema = z.object({
   id,
@@ -46,11 +47,11 @@ export const listSummarySchema = listSchema.extend({
 export type ListSummary = z.output<typeof listSummarySchema>;
 
 export interface ListRepository {
-  create(list: NewList): Promise<List>;
+  create(list: NewList): Promise<Written<List>>;
   get(id: number): Promise<List>;
   findByName(name: string): Promise<List>;
   all(): Promise<List[]>;
   summaries(): Promise<ListSummary[]>;
-  update(list: ListUpdate, expectedUpdatedAt: string): Promise<List>;
-  delete(id: number): Promise<void>;
+  update(list: ListUpdate, expectedUpdatedAt: string): Promise<Written<List>>;
+  delete(id: number): Promise<Written<null>>;
 }

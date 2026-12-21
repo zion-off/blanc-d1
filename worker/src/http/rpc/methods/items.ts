@@ -5,15 +5,15 @@ import {
   itemSchema,
   newItemSchema,
 } from '../../../domain/item.ts';
-import { methodsOf } from '../method.ts';
+import { keyed, methodsOf } from '../method.ts';
 
 const { read, write } = methodsOf('items');
 const byId = z.object({ id: itemSchema.shape.id });
 
 export const itemMethods = [
-  write('items.create', z.object({ item: newItemSchema }), async (items, { item }) => ({
-    item: await items.create(item),
-  })),
+  write('items.create', z.object({ item: newItemSchema }), async (items, { item }) =>
+    keyed('item', await items.create(item)),
+  ),
   read('items.get', byId, async (items, { id }) => ({ item: await items.get(id) })),
   read(
     'items.by_list',
@@ -23,5 +23,5 @@ export const itemMethods = [
   write('items.update', guardedItemUpdateSchema, async (items, { item, expected_updated_at }) =>
     items.update(item, expected_updated_at),
   ),
-  write('items.delete', byId, async (items, { id }) => items.delete(id)),
+  write('items.delete', byId, (items, { id }) => items.delete(id)),
 ];

@@ -1,10 +1,13 @@
 import type { z } from 'zod';
 import type { Container } from '../../container.ts';
 import { invalid } from '../../domain/errors.ts';
+import type { Written } from '../../domain/written.ts';
 
+// Outcome is what a method answers and seq, the change log position its
+// write reached, or null when it wrote nothing.
 export type Outcome = {
   result: unknown;
-  changed: boolean;
+  seq: number | null;
 };
 
 export type Method = {
@@ -31,16 +34,26 @@ export function methodsOf<K extends keyof Container>(dependency: K) {
     },
   });
 
-  type Plain<S extends z.ZodType> = (
-    dependency: Container[K],
-    params: z.output<S>,
-  ) => Promise<unknown>;
-
   return {
-    read: <S extends z.ZodType>(name: string, params: S, handle: Plain<S>) =>
-      define(name, params, async (d, p) => ({ result: await handle(d, p), changed: false })),
-    write: <S extends z.ZodType>(name: string, params: S, handle: Plain<S>) =>
-      define(name, params, async (d, p) => ({ result: await handle(d, p), changed: true })),
-    writeIfChanged: define,
+    read: <S extends z.ZodType>(
+      name: string,
+      params: S,
+      handle: (dependency: Container[K], params: z.output<S>) => Promise<unknown>,
+    ) => define(name, params, async (d, p) => ({ result: await handle(d, p), seq: null })),
+    write: <S extends z.ZodType>(
+      name: string,
+      params: S,
+      handle: (dependency: Container[K], params: z.output<S>) => Promise<Written<unknown>>,
+    ) =>
+      define(name, params, async (d, p) => {
+        const { value, seq } = await handle(d, p);
+        return { result: value, seq };
+      }),
   };
+}
+
+// keyed answers with the result of a write under one key, as the protocol
+// answers {list} or {status}.
+export function keyed<K extends string, T>(key: K, written: Written<T>): Written<Record<K, T>> {
+  return { value: { [key]: written.value } as Record<K, T>, seq: written.seq };
 }

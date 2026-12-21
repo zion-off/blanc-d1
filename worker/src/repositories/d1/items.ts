@@ -1,4 +1,4 @@
-import { invalid } from '../../domain/errors.ts';
+import { invalid, notFound } from '../../domain/errors.ts';
 import {
   filterMatcher,
   type Item,
@@ -7,11 +7,13 @@ import {
   type ItemUpdate,
   type NewItem,
 } from '../../domain/item.ts';
+import type { Written } from '../../domain/written.ts';
 import { AUTHORSHIP_COLUMNS, serializeMeta } from './authorship.ts';
 import { isForeignKeyViolation } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
 import { itemColumns, itemRow } from './itemRows.ts';
-import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
+import { queryAll, queryExisting, rowsOf } from './query.ts';
+import { commit } from './write.ts';
 
 function missingReference(item: Pick<Item, 'list_id' | 'status'>) {
   return invalid(`list ${item.list_id} or status "${item.status}" does not exist`);
@@ -24,7 +26,7 @@ export class D1ItemRepository implements ItemRepository {
     this.#db = db;
   }
 
-  async create(item: NewItem): Promise<Item> {
+  async create(item: NewItem): Promise<Written<Item>> {
     const statement = this.#db
       .prepare(
         `INSERT INTO items (list_id, title, notes, status, assignee, rank, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
@@ -44,7 +46,8 @@ export class D1ItemRepository implements ItemRepository {
         serializeMeta(item.meta),
       );
     try {
-      return await queryOne(statement, itemRow);
+      const { results, seq } = await commit(this.#db, [statement]);
+      return { value: rowsOf(results[0], itemRow)[0]!, seq };
     } catch (error) {
       if (isForeignKeyViolation(error)) throw missingReference(item);
       throw error;
@@ -73,7 +76,7 @@ export class D1ItemRepository implements ItemRepository {
     return items.filter(filterMatcher(filter));
   }
 
-  async update(item: ItemUpdate, expectedUpdatedAt: string): Promise<void> {
+  async update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>> {
     const attempt = (expected: string) =>
       this.#db
         .prepare(
@@ -95,15 +98,19 @@ export class D1ItemRepository implements ItemRepository {
           expected,
         );
     try {
-      await updateIfUnchanged(this.#db, 'item', item.id, expectedUpdatedAt, attempt);
+      const seq = await updateIfUnchanged(this.#db, 'item', item.id, expectedUpdatedAt, attempt);
+      return { value: null, seq };
     } catch (error) {
       if (isForeignKeyViolation(error)) throw missingReference(item);
       throw error;
     }
   }
 
-  async delete(id: number): Promise<void> {
-    const changes = await execute(this.#db.prepare('DELETE FROM items WHERE id = ?').bind(id));
-    requireChange(changes, 'item', id);
+  async delete(id: number): Promise<Written<null>> {
+    const { results, seq } = await commit(this.#db, [
+      this.#db.prepare('DELETE FROM items WHERE id = ?').bind(id),
+    ]);
+    if (results[0]?.meta.changes === 0) throw notFound('item', id);
+    return { value: null, seq };
   }
 }
