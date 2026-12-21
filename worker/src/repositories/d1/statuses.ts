@@ -1,7 +1,7 @@
 import { alreadyExists, inUse } from '../../domain/errors.ts';
 import { z } from 'zod';
 import {
-  categorySchema,
+  statusRecordSchema,
   type NewStatus,
   type Status,
   type StatusRepository,
@@ -9,12 +9,8 @@ import {
 import { isForeignKeyViolation, isUniqueViolation } from './constraints.ts';
 import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
 
-const statusRow = z.object({
-  key: z.string(),
-  name: z.string(),
-  category: categorySchema,
+const statusRow = statusRecordSchema.extend({
   builtin: z.number().transform((value) => value !== 0),
-  position: z.number(),
 });
 
 const countRow = z.object({ count: z.number() });

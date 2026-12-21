@@ -1,5 +1,4 @@
 import { invalid } from '../../domain/errors.ts';
-import { z } from 'zod';
 import {
   filterMatcher,
   type Item,
@@ -8,25 +7,11 @@ import {
   type ItemUpdate,
   type NewItem,
 } from '../../domain/item.ts';
-import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
+import { AUTHORSHIP_COLUMNS, serializeMeta } from './authorship.ts';
 import { isForeignKeyViolation } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
+import { itemColumns, itemRow } from './itemRows.ts';
 import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
-
-const itemRow = z.object({
-  id: z.number(),
-  list_id: z.number(),
-  title: z.string(),
-  notes: z.string(),
-  status: z.string(),
-  assignee: z.string(),
-  rank: z.string(),
-  created_at: z.string(),
-  updated_at: z.string(),
-  ...authorshipRow,
-});
-
-const COLUMNS = `id, list_id, title, notes, status, assignee, rank, created_at, updated_at, ${AUTHORSHIP_COLUMNS}`;
 
 function missingReference(item: Pick<Item, 'list_id' | 'status'>) {
   return invalid(`list ${item.list_id} or status "${item.status}" does not exist`);
@@ -43,7 +28,7 @@ export class D1ItemRepository implements ItemRepository {
     const statement = this.#db
       .prepare(
         `INSERT INTO items (list_id, title, notes, status, assignee, rank, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${itemColumns()}`,
       )
       .bind(
         item.list_id,
@@ -68,7 +53,7 @@ export class D1ItemRepository implements ItemRepository {
 
   get(id: number): Promise<Item> {
     return queryExisting(
-      this.#db.prepare(`SELECT ${COLUMNS} FROM items WHERE id = ?`).bind(id),
+      this.#db.prepare(`SELECT ${itemColumns()} FROM items WHERE id = ?`).bind(id),
       itemRow,
       'item',
       id,
@@ -83,7 +68,7 @@ export class D1ItemRepository implements ItemRepository {
       conditions.push(`status IN (${statuses.map(() => '?').join(', ')})`);
       params.push(...statuses);
     }
-    const sql = `SELECT ${COLUMNS} FROM items WHERE ${conditions.join(' AND ')} ORDER BY rank, id`;
+    const sql = `SELECT ${itemColumns()} FROM items WHERE ${conditions.join(' AND ')} ORDER BY rank, id`;
     const items = await queryAll(this.#db.prepare(sql).bind(...params), itemRow);
     return items.filter(filterMatcher(filter));
   }

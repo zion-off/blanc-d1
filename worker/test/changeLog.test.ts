@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
+import type { Change } from '../src/domain/change.ts';
 import { D1ChangeLog } from '../src/repositories/d1/changeLog.ts';
 import {
   BUILTIN_STATUSES,
@@ -20,40 +21,40 @@ describe('change recording', () => {
     await log.discardThrough(Number.MAX_SAFE_INTEGER);
   });
 
-  async function recorded() {
+  async function recorded(): Promise<Change[]> {
     return (await log.after(0, 100)).map(({ change }) => change);
   }
 
-  it('records list changes with the list as the scope', async () => {
+  it('records list changes with the list as stored, and only the reference on delete', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     await h.ok('lists.update', listUpdate(list, { name: 'Office' }));
+    const { list: renamed } = await h.ok('lists.get', { id: list.id });
     await h.ok('lists.delete', { id: list.id });
 
     assert.deepEqual(await recorded(), [
-      { entity: 'list', op: 'created', list_id: list.id, ref: String(list.id) },
-      { entity: 'list', op: 'updated', list_id: list.id, ref: String(list.id) },
+      { entity: 'list', op: 'created', list_id: list.id, ref: String(list.id), list },
+      { entity: 'list', op: 'updated', list_id: list.id, ref: String(list.id), list: renamed },
       { entity: 'list', op: 'deleted', list_id: list.id, ref: String(list.id) },
     ]);
   });
 
-  it('records item changes in the list the item belongs to', async () => {
+  it('records item changes with the item as stored, in the list it belongs to', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const item = await h.item(list.id, 'Write');
     await h.ok('items.update', itemUpdate(item, { status: 'done' }));
+    const updated = await h.stored(item.id);
     await h.ok('items.delete', { id: item.id });
 
     const changes = (await recorded()).filter((change) => change.entity === 'item');
-    assert.deepEqual(
-      changes.map(({ op, list_id, ref }) => [op, list_id, ref]),
-      [
-        ['created', list.id, String(item.id)],
-        ['updated', list.id, String(item.id)],
-        ['deleted', list.id, String(item.id)],
-      ],
-    );
+    const ref = String(item.id);
+    assert.deepEqual(changes, [
+      { entity: 'item', op: 'created', list_id: list.id, ref, item },
+      { entity: 'item', op: 'updated', list_id: list.id, ref, item: updated },
+      { entity: 'item', op: 'deleted', list_id: list.id, ref },
+    ]);
   });
 
-  it('records a move in both the old and the new list', async () => {
+  it('records a move to another list once, naming the list the item left', async () => {
     const { list: from } = await h.ok('lists.create', listParams('From'));
     const { list: to } = await h.ok('lists.create', listParams('To'));
     const item = await h.item(from.id, 'Traveller');
@@ -61,21 +62,26 @@ describe('change recording', () => {
 
     await h.ok('items.update', itemUpdate(item, { list_id: to.id }));
 
-    assert.deepEqual(
-      (await recorded()).map(({ op, list_id }) => [op, list_id]),
-      [
-        ['updated', to.id],
-        ['updated', from.id],
-      ],
-    );
+    assert.deepEqual(await recorded(), [
+      {
+        entity: 'item',
+        op: 'updated',
+        list_id: to.id,
+        ref: String(item.id),
+        previous_list_id: from.id,
+        item: await h.stored(item.id),
+      },
+    ]);
   });
 
   it('records statuses with the key as the reference and no list', async () => {
-    await h.ok('statuses.create', { status: { key: 'later', name: 'Later', category: 'open' } });
+    const { status } = await h.ok('statuses.create', {
+      status: { key: 'later', name: 'Later', category: 'open' },
+    });
     await h.ok('statuses.delete', { key: 'later' });
 
     assert.deepEqual(await recorded(), [
-      { entity: 'status', op: 'created', list_id: 0, ref: 'later' },
+      { entity: 'status', op: 'created', list_id: 0, ref: 'later', status },
       { entity: 'status', op: 'deleted', list_id: 0, ref: 'later' },
     ]);
   });
