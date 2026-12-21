@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { invalid, notFound } from '../../domain/errors.ts';
+import { invalid, notFound, type DomainError } from '../../domain/errors.ts';
 import { foldCase } from '../../domain/fold.ts';
 import {
   textMatcher,
@@ -13,17 +13,18 @@ import {
 } from '../../domain/item.ts';
 import type { Written } from '../../domain/written.ts';
 import { AUTHORSHIP_COLUMNS, serializeMeta } from './authorship.ts';
-import { isForeignKeyViolation } from './constraints.ts';
+import { isForeignKeyViolation, isStaleSnapshot } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
 import { itemColumns, itemRow } from './itemRows.ts';
 import { jsonParam, queryAll, rowsOf } from './query.ts';
-import { commit } from './write.ts';
+import { commit, guardChanges } from './write.ts';
 
 function missingReference(item: Pick<Item, 'list_id' | 'status'>) {
   return invalid(`list ${item.list_id} or status "${item.status}" does not exist`);
 }
 
 const entryRow = z.object({ entry: z.number(), id: z.number().nullable() }).loose();
+const idRow = z.object({ id: z.number() });
 
 // SCOPES gives, for each kind of scope, the rows that name the lists to
 // answer with, in answer order.
@@ -168,11 +169,31 @@ export class D1ItemRepository implements ItemRepository {
     }
   }
 
-  async delete(id: number): Promise<Written<null>> {
-    const { results, seq } = await commit(this.#db, [
-      this.#db.prepare('DELETE FROM items WHERE id = ?').bind(id),
-    ]);
-    if (results[0]?.meta.changes === 0) throw notFound('item', id);
-    return { value: null, seq };
+  async delete(ids: readonly number[]): Promise<Written<null>> {
+    try {
+      const { seq } = await commit(this.#db, [
+        this.#db
+          .prepare('DELETE FROM items WHERE id IN (SELECT value FROM json_each(?))')
+          .bind(jsonParam(ids)),
+        guardChanges(this.#db, ids.length),
+      ]);
+      return { value: null, seq };
+    } catch (error) {
+      if (isStaleSnapshot(error)) throw (await this.#missing(ids)) ?? error;
+      throw error;
+    }
+  }
+
+  // missing reports the first of ids that names no item.
+  async #missing(ids: readonly number[]): Promise<DomainError | null> {
+    const stored = await queryAll(
+      this.#db
+        .prepare('SELECT id FROM items WHERE id IN (SELECT value FROM json_each(?))')
+        .bind(jsonParam(ids)),
+      idRow,
+    );
+    const found = new Set(stored.map((row) => row.id));
+    const index = ids.findIndex((id) => !found.has(id));
+    return index === -1 ? null : notFound('item', ids[index]!).at({ index, id: ids[index]! });
   }
 }

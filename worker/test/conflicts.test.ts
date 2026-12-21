@@ -51,7 +51,7 @@ describe('stale writes', () => {
   it('reports a deleted record as not found rather than as a conflict', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const item = await h.item(list.id, 'task');
-    await h.ok('items.delete', { id: item.id });
+    await h.ok('items.delete', { ids: [item.id] });
     await h.ok('lists.delete', { id: list.id });
 
     assert.equal((await h.call('items.update', itemUpdate(item))).body.error.kind, 'not_found');

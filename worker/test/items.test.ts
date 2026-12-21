@@ -275,13 +275,33 @@ describe('items', () => {
   });
 
   describe('items.delete', () => {
-    it('deletes an item and reports an unknown one', async () => {
-      const item = await h.item(listId, 'write');
+    it('deletes the items and reports an unknown one without deleting any', async () => {
+      const a = await h.item(listId, 'a');
+      const b = await h.item(listId, 'b');
 
-      await h.ok('items.delete', { id: item.id });
+      const missing = await h.call('items.delete', { ids: [a.id, 99] });
+      assert.deepEqual(
+        [missing.status, missing.body.error.kind, missing.body.error.index, missing.body.error.id],
+        [404, 'not_found', 1, 99],
+      );
+      assert.deepEqual(await h.titles(listId), ['a', 'b']);
 
-      assert.equal(await h.stored(item.id), undefined);
-      assert.equal((await h.call('items.delete', { id: item.id })).status, 404);
+      assert.equal(await h.ok('items.delete', { ids: [a.id, b.id] }), null);
+      assert.deepEqual(await h.titles(listId), []);
+    });
+
+    it('refuses a repeated id and an empty batch', async () => {
+      const a = await h.item(listId, 'a');
+
+      const repeated = await h.call('items.delete', { ids: [a.id, a.id] });
+      const empty = await h.call('items.delete', { ids: [] });
+
+      assert.deepEqual(
+        [repeated.body.error.kind, repeated.body.error.index, repeated.body.error.id],
+        ['invalid', 1, a.id],
+      );
+      assert.equal(empty.body.error.kind, 'invalid');
+      assert.deepEqual(await h.titles(listId), ['a']);
     });
   });
 });
