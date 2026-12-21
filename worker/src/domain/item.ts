@@ -10,7 +10,17 @@ import {
   timestamp,
 } from './fields.ts';
 import { foldCase } from './fold.ts';
+import { checkPlacement, PlacementError, type Placement } from './rank/place.ts';
 import type { Written } from './written.ts';
+
+const fields = {
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  notes: z.string().max(MAX_TEXT_LENGTH),
+  status: z.string().min(1).max(MAX_NAME_LENGTH),
+  assignee: z.string().max(MAX_NAME_LENGTH),
+  updated_at: timestamp,
+  ...authorshipShape,
+};
 
 export const itemSchema = z.object({
   id,
@@ -42,6 +52,28 @@ export const itemRecordSchema = z.object({
   updated_by: z.string(),
   meta: z.record(z.string(), z.string()),
 });
+
+// The fields an update replaces, apart from updated_at.
+export type ItemFields = Omit<z.output<z.ZodObject<typeof fields>>, 'updated_at'>;
+
+// An id of 0 names nothing, so it is the same as leaving the id out.
+const optionalRef = id.transform((value) => (value === 0 ? undefined : value)).optional();
+
+// A placement that fits no list is refused before anything is read. Whether
+// the anchor is in the list is up to place.
+export const placementSchema = z
+  .object({ position: z.string(), anchor_id: optionalRef })
+  .superRefine((at, ctx) => {
+    try {
+      checkPlacement(at);
+    } catch (error) {
+      if (!(error instanceof PlacementError)) throw error;
+      ctx.addIssue({ code: 'custom', message: error.message });
+    }
+  });
+
+export const itemInputSchema = z.object({ ...fields, created_at: timestamp });
+export type ItemInput = z.output<typeof itemInputSchema>;
 
 export const newItemSchema = itemSchema.omit({ id: true });
 export type NewItem = z.output<typeof newItemSchema>;

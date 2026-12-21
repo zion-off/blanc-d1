@@ -4,9 +4,9 @@ import { RankError, spread } from './keys.ts';
 
 export type Ranked = { id: number; rank: string };
 
-export type Position = 'top' | 'bottom' | 'before' | 'after';
-
-export type Placement = { position: Position; anchor_id?: number };
+// position is top, bottom, before or after; place refuses any other.
+// before and after need anchor_id; top and bottom take none.
+export type Placement = { position: string; anchor_id?: number };
 
 export type Plan = { ranks: string[]; rewrites: Ranked[] };
 
