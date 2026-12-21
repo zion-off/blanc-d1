@@ -108,6 +108,8 @@ CREATE TRIGGER write_guard_check INSTEAD OF INSERT ON write_guard BEGIN
 END;
 
 -- Every change, with the record as stored right after it, in commit order.
+-- The change feed keeps rows for a while after delivering them, so a client
+-- that reconnects can resume after the last seq it received.
 CREATE TABLE changes (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   entity TEXT NOT NULL,
@@ -115,7 +117,8 @@ CREATE TABLE changes (
   list_id INTEGER NOT NULL DEFAULT 0,
   ref TEXT NOT NULL,
   previous_list_id INTEGER,
-  record TEXT
+  record TEXT,
+  recorded_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 -- trimmed_through is the highest seq the change feed has deleted.

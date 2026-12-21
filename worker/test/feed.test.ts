@@ -17,6 +17,7 @@ import {
 import { MAX_NAME_LENGTH, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from '../src/domain/fields.ts';
 import { ChangePump, type RelayPosition } from '../src/feed/pump.ts';
 import { BATCH_SIZE } from '../src/feed/relay.ts';
+import { trimExpired } from '../src/feed/retention.ts';
 import { encode, SocketSubscriber, type Socket } from '../src/feed/subscriber.ts';
 
 const item = (list_id: number, previous_list_id?: number): Change => ({
@@ -61,6 +62,10 @@ class MemoryLog implements ChangeLog {
     await Promise.resolve();
     if (fail) throw new Error('database unavailable');
     return window;
+  }
+
+  async trim(): Promise<boolean> {
+    return this.rows.length > 0;
   }
 
   trimThrough(seq: number): void {
@@ -363,5 +368,22 @@ describe('ChangePump', () => {
     await pump.drain();
 
     assert.deepEqual(socket.sent, [{ seq: 1, change: list(1) }]);
+  });
+});
+
+describe('trimExpired', () => {
+  it('keeps the changes of the last day, at most the newest 2,000', async () => {
+    const trims: [number, number][] = [];
+    const log: ChangeLog = {
+      read: () => Promise.reject(new Error('not read')),
+      trim: async (olderThan, keep) => {
+        trims.push([olderThan, keep]);
+        return true;
+      },
+    };
+
+    assert.equal(await trimExpired(log, Date.UTC(2026, 11, 21, 12, 0, 0, 999)), true);
+
+    assert.deepEqual(trims, [[Date.UTC(2026, 11, 20, 12) / 1000, 2_000]]);
   });
 });

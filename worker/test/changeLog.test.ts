@@ -151,4 +151,27 @@ describe('D1ChangeLog', () => {
     );
     assert.deepEqual([first.head, first.trimmedThrough], [head, 0]);
   });
+
+  it('trims the oldest changes beyond the number it keeps and says how far it trimmed', async () => {
+    for (const name of ['A', 'B', 'C']) await h.ok('lists.create', listParams(name));
+    const { head } = await log.read(0, 0);
+
+    assert.equal(await log.trim(0, 2), true);
+
+    const window = await log.read(0, 100);
+    assert.deepEqual(
+      window.changes.map(({ seq }) => seq),
+      [head - 1, head],
+    );
+    assert.deepEqual([window.trimmedThrough, window.head], [head - 2, head]);
+  });
+
+  it('trims the changes recorded before a time and keeps reporting the head', async () => {
+    await h.ok('lists.create', listParams('A'));
+    const { head } = await log.read(0, 0);
+
+    assert.equal(await log.trim(Math.floor(Date.now() / 1000) + 60, 100), false);
+
+    assert.deepEqual(await log.read(0, 100), { trimmedThrough: head, head, changes: [] });
+  });
 });

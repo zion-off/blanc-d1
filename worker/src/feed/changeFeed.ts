@@ -3,6 +3,7 @@ import { scopeSchema, type ChangeScope } from '../domain/change.ts';
 import { D1ChangeLog } from '../repositories/d1/changeLog.ts';
 import { KvPositionStore } from './kvPositionStore.ts';
 import { ChangePump } from './pump.ts';
+import { TRIM_INTERVAL_MS, trimExpired } from './retention.ts';
 import { SocketSubscriber } from './subscriber.ts';
 
 type FeedEnv = { DB: D1Database };
@@ -12,14 +13,17 @@ const NORMAL_CLOSURE = 1000;
 const RETRY_DELAY_MS = 5_000;
 
 // ChangeFeed holds the WebSocket of every subscriber. A write announces the
-// seq it reached, and the feed relays the changes to the live subscribers.
+// seq it reached; the feed relays the changes to the live subscribers and
+// keeps them in the log for a while, trimming it from an alarm.
 export class ChangeFeed extends DurableObject<FeedEnv> {
+  readonly #log: D1ChangeLog;
   readonly #pump: ChangePump;
 
   constructor(ctx: DurableObjectState, env: FeedEnv) {
     super(ctx, env);
+    this.#log = new D1ChangeLog(env.DB);
     this.#pump = new ChangePump(
-      new D1ChangeLog(env.DB),
+      this.#log,
       { live: () => this.#subscribers('live') },
       new KvPositionStore(ctx.storage.kv),
     );
@@ -30,13 +34,29 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
       await this.#pump.announce(seq);
     } catch (error) {
       console.error('relaying changes failed; trying again shortly', { message: String(error) });
-      await this.ctx.storage.setAlarm(Date.now() + RETRY_DELAY_MS);
+      await this.#scheduleWithin(RETRY_DELAY_MS);
       throw error;
     }
+    await this.#scheduleWithin(TRIM_INTERVAL_MS);
   }
 
   async alarm(): Promise<void> {
-    await this.#pump.drain();
+    let failed = false;
+    try {
+      await this.#pump.drain();
+    } catch (error) {
+      console.error('relaying changes failed', { message: String(error) });
+      failed = true;
+    }
+    let remaining = true;
+    try {
+      remaining = await trimExpired(this.#log, Date.now());
+    } catch (error) {
+      console.error('trimming the change log failed', { message: String(error) });
+      failed = true;
+    }
+    if (failed) await this.#scheduleWithin(RETRY_DELAY_MS);
+    else if (remaining) await this.#scheduleWithin(TRIM_INTERVAL_MS);
   }
 
   // fetch accepts a subscriber without reading the log. The subscriber hears
@@ -73,6 +93,13 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
       .getWebSockets()
       .map((ws) => new SocketSubscriber(ws))
       .filter((subscriber) => subscriber.phase === phase);
+  }
+
+  // scheduleWithin makes sure the alarm goes off within delay.
+  async #scheduleWithin(delay: number): Promise<void> {
+    const at = Date.now() + delay;
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at);
   }
 }
 

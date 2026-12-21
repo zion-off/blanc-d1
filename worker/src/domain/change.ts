@@ -56,4 +56,7 @@ export type LogWindow = {
 
 export interface ChangeLog {
   read(after: number, limit: number): Promise<LogWindow>;
+  // trim deletes the changes recorded before olderThan (Unix seconds) and
+  // all but the newest keep, and tells whether any are left.
+  trim(olderThan: number, keep: number): Promise<boolean>;
 }
