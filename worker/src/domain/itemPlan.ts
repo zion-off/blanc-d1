@@ -1,6 +1,6 @@
-import { invalid, type DomainError } from './errors.ts';
-import { microsecondAfter } from './instant.ts';
-import type { ItemFields, ItemInput } from './item.ts';
+import { conflict, DomainError, invalid, notFound } from './errors.ts';
+import { latest, microsecondAfter, sameInstant } from './instant.ts';
+import { BOTTOM, type ItemFields, type ItemInput, type ItemUpdate } from './item.ts';
 import { place, PlacementError, type Placement, type Plan } from './rank/place.ts';
 
 // StoredItem is what a write needs to know about an item already stored:
@@ -50,6 +50,52 @@ export type WritePlan = {
   respaced: readonly number[];
 };
 
+// needsSnapshot tells whether an update batch places items, which needs the
+// stored lists. Other batches are planned from the request alone.
+export function needsSnapshot(updates: readonly ItemUpdate[]): boolean {
+  return updates.some((update) => update.placement !== undefined);
+}
+
+// planUnplacedUpdates plans a batch that places nothing, checked against the
+// updated_at the client read and the list each entry names. An entry that
+// names another list than its item's moves it, so its write does not apply
+// and the batch is planned from a snapshot instead.
+export function planUnplacedUpdates(updates: readonly ItemUpdate[]): WritePlan {
+  return {
+    versions: new Map(),
+    inserts: [],
+    writes: updates.map((update) => ({
+      id: update.id,
+      expected_updated_at: update.expected_updated_at,
+      expected_list_id: update.list_id,
+      fields: fieldsOf(update),
+      updated_at: update.updated_at,
+    })),
+    answers: updates.map((update) => ({ stored: update.id })),
+    respaced: [],
+  };
+}
+
+export function planUpdates(updates: readonly ItemUpdate[], snapshot: Snapshot): WritePlan {
+  const board = new Board(snapshot);
+  const fields = new Map<number, ItemFields>();
+  updates.forEach((update, index) => {
+    try {
+      applyUpdate(board, update);
+    } catch (error) {
+      throw error instanceof DomainError ? error.at({ index, id: update.id }) : error;
+    }
+    fields.set(update.id, fieldsOf(update));
+  });
+  return {
+    versions: board.placedVersions(),
+    inserts: [],
+    writes: board.writes(fields),
+    answers: updates.map((update) => ({ stored: update.id })),
+    respaced: board.respacedIds(),
+  };
+}
+
 export function planCreate(
   listId: number,
   placement: Placement,
@@ -69,6 +115,30 @@ export function planCreate(
     answers: inputs.map((_, index) => ({ inserted: index })),
     respaced: board.respacedIds(),
   };
+}
+
+// applyUpdate checks an entry against its item as stored before the batch:
+// an earlier entry that respaced the item is not a concurrent change.
+function applyUpdate(board: Board, update: ItemUpdate): void {
+  const item = board.item(update.id);
+  if (!sameInstant(board.stored(update.id).updated_at, update.expected_updated_at)) {
+    throw conflict('item', update.id);
+  }
+  board.requireStatus(update.status);
+  const target = update.list_id ?? item.list_id;
+  const moving = target !== item.list_id;
+  if (moving) board.requireList(target);
+  const placement = update.placement ?? (moving ? BOTTOM : undefined);
+  if (placement !== undefined) {
+    const [rank] = board.place(target, placement, 1, update.updated_at, update.id).ranks;
+    board.move(update.id, target, rank!);
+  }
+  board.stamp(update.id, update.updated_at);
+}
+
+function fieldsOf(update: ItemUpdate): ItemFields {
+  const { title, notes, status, assignee, created_by, updated_by, meta } = update;
+  return { title, notes, status, assignee, created_by, updated_by, meta };
 }
 
 function missingStatus(status: string): DomainError {
@@ -99,9 +169,19 @@ class Board {
     }
   }
 
+  item(id: number): StoredItem {
+    const item = this.#items.get(id);
+    if (item === undefined) throw notFound('item', id);
+    return item;
+  }
+
   // stored returns an item as it stood before the batch.
   stored(id: number): StoredItem {
     return this.#snapshot.items.get(id)!;
+  }
+
+  requireStatus(status: string): void {
+    if (!this.#snapshot.statuses.has(status)) throw missingStatus(status);
   }
 
   requireList(id: number): void {
@@ -127,6 +207,26 @@ class Board {
     }
     this.#sort(listId);
     return plan;
+  }
+
+  move(id: number, listId: number, rank: string): void {
+    const item = this.#items.get(id)!;
+    const from = this.#lists.get(item.list_id);
+    if (from !== undefined) from.splice(from.indexOf(item), 1);
+    item.list_id = listId;
+    item.rank = rank;
+    this.#lists.get(listId)!.push(item);
+    this.#sort(listId);
+  }
+
+  // stamp dates an item written by an entry. An item an earlier entry
+  // respaced keeps an updated_at after the respaced one, so a record's
+  // updated_at never goes back within a batch.
+  stamp(id: number, updatedAt: string): void {
+    const item = this.#items.get(id)!;
+    item.updated_at = this.#respaced.has(id)
+      ? latest(updatedAt, microsecondAfter(item.updated_at))
+      : updatedAt;
   }
 
   placedVersions(): Map<number, number> {

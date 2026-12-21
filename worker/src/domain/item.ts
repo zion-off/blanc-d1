@@ -77,11 +77,25 @@ export const BOTTOM: Placement = { position: 'bottom' };
 export const itemInputSchema = z.object({ ...fields, created_at: timestamp });
 export type ItemInput = z.output<typeof itemInputSchema>;
 
-export const itemUpdateSchema = itemSchema.omit({ created_at: true });
+export const itemUpdateSchema = z
+  .object({
+    id: id.positive(),
+    expected_updated_at: timestamp,
+    ...fields,
+    list_id: optionalRef,
+    placement: placementSchema.optional(),
+  })
+  .refine((update) => update.placement?.anchor_id !== update.id, {
+    message: 'an item cannot be placed next to itself',
+    path: ['placement', 'anchor_id'],
+  });
 export type ItemUpdate = z.output<typeof itemUpdateSchema>;
 
+export const itemReplacementSchema = itemSchema.omit({ created_at: true });
+export type ItemReplacement = z.output<typeof itemReplacementSchema>;
+
 export const guardedItemUpdateSchema = z.object({
-  item: itemUpdateSchema,
+  item: itemReplacementSchema,
   expected_updated_at: timestamp,
 });
 
@@ -133,6 +147,6 @@ export interface ItemRepository {
   ): Promise<Written<PlacedItems>>;
   get(ids: readonly number[]): Promise<Item[]>;
   byLists(scope: ListScope, filter: ItemFilter): Promise<ListItems[]>;
-  update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>>;
+  update(item: ItemReplacement, expectedUpdatedAt: string): Promise<Written<null>>;
   delete(ids: readonly number[]): Promise<Written<null>>;
 }

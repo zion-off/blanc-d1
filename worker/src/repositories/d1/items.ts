@@ -6,7 +6,7 @@ import {
   type Item,
   type ItemFilter,
   type ItemRepository,
-  type ItemUpdate,
+  type ItemReplacement,
   type ListItems,
   type ItemInput,
   type ListScope,
@@ -133,7 +133,7 @@ export class D1ItemRepository implements ItemRepository {
     return this.#planned(request, (snapshot) => planCreate(listId, placement, inputs, snapshot));
   }
 
-  async update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>> {
+  async update(item: ItemReplacement, expectedUpdatedAt: string): Promise<Written<null>> {
     const attempt = (expected: string) =>
       this.#db
         .prepare(
