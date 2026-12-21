@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { scopeSchema, type ChangeScope } from '../domain/change.ts';
 import { D1ChangeLog } from '../repositories/d1/changeLog.ts';
+import { KvPositionStore } from './kvPositionStore.ts';
 import { ChangePump } from './pump.ts';
 import { SocketSubscriber } from './subscriber.ts';
 
@@ -17,9 +18,11 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
 
   constructor(ctx: DurableObjectState, env: FeedEnv) {
     super(ctx, env);
-    this.#pump = new ChangePump(new D1ChangeLog(env.DB), {
-      live: () => this.#subscribers('live'),
-    });
+    this.#pump = new ChangePump(
+      new D1ChangeLog(env.DB),
+      { live: () => this.#subscribers('live') },
+      new KvPositionStore(ctx.storage.kv),
+    );
   }
 
   async poke(seq: number): Promise<void> {
