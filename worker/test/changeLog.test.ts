@@ -42,15 +42,14 @@ describe('change recording', () => {
   it('records item changes with the item as stored, in the list it belongs to', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const item = await h.item(list.id, 'Write');
-    await h.ok('items.update', itemUpdate(item, { status: 'done' }));
-    const updated = await h.stored(item.id);
+    const { items } = await h.ok('items.update', itemUpdate(item, { status: 'done' }));
     await h.ok('items.delete', { ids: [item.id] });
 
     const changes = (await recorded()).filter((change) => change.entity === 'item');
     const ref = String(item.id);
     assert.deepEqual(changes, [
       { entity: 'item', op: 'created', list_id: list.id, ref, item },
-      { entity: 'item', op: 'updated', list_id: list.id, ref, item: updated },
+      { entity: 'item', op: 'updated', list_id: list.id, ref, item: items[0] },
       { entity: 'item', op: 'deleted', list_id: list.id, ref },
     ]);
   });
@@ -61,7 +60,7 @@ describe('change recording', () => {
     const item = await h.item(from.id, 'Traveller');
     await log.discardThrough(Number.MAX_SAFE_INTEGER);
 
-    await h.ok('items.update', itemUpdate(item, { list_id: to.id }));
+    const { items } = await h.ok('items.update', itemUpdate(item, { list_id: to.id }));
 
     assert.deepEqual(await recorded(), [
       {
@@ -70,7 +69,7 @@ describe('change recording', () => {
         list_id: to.id,
         ref: String(item.id),
         previous_list_id: from.id,
-        item: await h.stored(item.id),
+        item: items[0],
       },
     ]);
   });

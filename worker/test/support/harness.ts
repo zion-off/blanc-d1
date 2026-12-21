@@ -157,10 +157,34 @@ export function itemParams(listId: number, title: string, extra: Record<string, 
   return { list_id: listId, items: [newItem(title, extra)] };
 }
 
-export function listUpdate(list: { updated_at: string }, changes: Record<string, unknown> = {}) {
-  return { list: { ...list, ...changes }, expected_updated_at: list.updated_at };
+type StoredItem = { id: number; list_id: number; updated_at: string; [field: string]: unknown };
+
+// updateEntry is an entry of items.update that writes back what was read,
+// with changes applied. Like blanc, it names the item's own list, which
+// moves nothing.
+export function updateEntry(item: StoredItem, changes: Record<string, unknown> = {}) {
+  const { id, list_id, title, notes, status, assignee, meta, created_by, updated_by, updated_at } =
+    item;
+  return {
+    id,
+    list_id,
+    expected_updated_at: updated_at,
+    title,
+    notes,
+    status,
+    assignee,
+    meta,
+    created_by,
+    updated_by,
+    updated_at,
+    ...changes,
+  };
 }
 
-export function itemUpdate(item: { updated_at: string }, changes: Record<string, unknown> = {}) {
-  return { item: { ...item, ...changes }, expected_updated_at: item.updated_at };
+export function itemUpdate(item: StoredItem, changes: Record<string, unknown> = {}) {
+  return { updates: [updateEntry(item, changes)] };
+}
+
+export function listUpdate(list: { updated_at: string }, changes: Record<string, unknown> = {}) {
+  return { list: { ...list, ...changes }, expected_updated_at: list.updated_at };
 }

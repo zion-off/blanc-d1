@@ -22,20 +22,6 @@ const fields = {
   ...authorshipShape,
 };
 
-export const itemSchema = z.object({
-  id,
-  list_id: id,
-  title: z.string().min(1).max(MAX_TITLE_LENGTH),
-  notes: z.string().max(MAX_TEXT_LENGTH),
-  status: z.string().min(1).max(MAX_NAME_LENGTH),
-  assignee: z.string().max(MAX_NAME_LENGTH),
-  rank: z.string().min(1).max(MAX_NAME_LENGTH),
-  created_at: timestamp,
-  updated_at: timestamp,
-  ...authorshipShape,
-});
-export type Item = z.output<typeof itemSchema>;
-
 // itemRecordSchema is an item as the store keeps and answers it. The store
 // wrote it, so it is read without the rules a request is checked against.
 export const itemRecordSchema = z.object({
@@ -52,6 +38,7 @@ export const itemRecordSchema = z.object({
   updated_by: z.string(),
   meta: z.record(z.string(), z.string()),
 });
+export type Item = z.output<typeof itemRecordSchema>;
 
 // The fields an update replaces, apart from updated_at.
 export type ItemFields = Omit<z.output<z.ZodObject<typeof fields>>, 'updated_at'>;
@@ -90,14 +77,6 @@ export const itemUpdateSchema = z
     path: ['placement', 'anchor_id'],
   });
 export type ItemUpdate = z.output<typeof itemUpdateSchema>;
-
-export const itemReplacementSchema = itemSchema.omit({ created_at: true });
-export type ItemReplacement = z.output<typeof itemReplacementSchema>;
-
-export const guardedItemUpdateSchema = z.object({
-  item: itemReplacementSchema,
-  expected_updated_at: timestamp,
-});
 
 export const filterSchema = z.object({
   statuses: z.array(z.string().max(MAX_NAME_LENGTH)).max(MAX_LIST_VALUES).optional(),
@@ -140,13 +119,13 @@ export type ListItems = { list_id: number; items: Item[] };
 export type PlacedItems = { items: Item[]; respaced: Item[] };
 
 export interface ItemRepository {
+  get(ids: readonly number[]): Promise<Item[]>;
+  byLists(scope: ListScope, filter: ItemFilter): Promise<ListItems[]>;
   create(
     listId: number,
     placement: Placement,
     inputs: readonly ItemInput[],
   ): Promise<Written<PlacedItems>>;
-  get(ids: readonly number[]): Promise<Item[]>;
-  byLists(scope: ListScope, filter: ItemFilter): Promise<ListItems[]>;
-  update(item: ItemReplacement, expectedUpdatedAt: string): Promise<Written<null>>;
+  update(updates: readonly ItemUpdate[]): Promise<Written<PlacedItems>>;
   delete(ids: readonly number[]): Promise<Written<null>>;
 }

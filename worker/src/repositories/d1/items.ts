@@ -1,33 +1,34 @@
 import { z } from 'zod';
-import { invalid, notFound, type DomainError } from '../../domain/errors.ts';
+import { notFound, type DomainError } from '../../domain/errors.ts';
 import { foldCase } from '../../domain/fold.ts';
 import {
   textMatcher,
   type Item,
   type ItemFilter,
-  type ItemRepository,
-  type ItemReplacement,
-  type ListItems,
   type ItemInput,
+  type ItemRepository,
+  type ItemUpdate,
+  type ListItems,
   type ListScope,
   type PlacedItems,
 } from '../../domain/item.ts';
-import { planCreate, type Snapshot, type WritePlan } from '../../domain/itemPlan.ts';
+import {
+  needsSnapshot,
+  planCreate,
+  planUnplacedUpdates,
+  planUpdates,
+  type Snapshot,
+  type WritePlan,
+} from '../../domain/itemPlan.ts';
 import type { Placement } from '../../domain/rank/place.ts';
 import type { Written } from '../../domain/written.ts';
-import { AUTHORSHIP_COLUMNS, serializeMeta } from './authorship.ts';
-import { isForeignKeyViolation, isStaleSnapshot } from './constraints.ts';
+import { isStaleSnapshot } from './constraints.ts';
 import { jitteredContention, PLACEMENT_BUDGET_MS, type Contention } from './contention.ts';
-import { updateIfUnchanged } from './guard.ts';
 import { itemColumns, itemRow } from './itemRows.ts';
 import { readSnapshot, type SnapshotRequest } from './itemSnapshot.ts';
 import { D1ItemWriter } from './itemWriter.ts';
-import { jsonParam, queryAll, rowsOf } from './query.ts';
+import { jsonParam, queryAll } from './query.ts';
 import { commit, guardChanges } from './write.ts';
-
-function missingReference(item: Pick<Item, 'list_id' | 'status'>) {
-  return invalid(`list ${item.list_id} or status "${item.status}" does not exist`);
-}
 
 const entryRow = z.object({ entry: z.number(), id: z.number().nullable() }).loose();
 const idRow = z.object({ id: z.number() });
@@ -133,35 +134,18 @@ export class D1ItemRepository implements ItemRepository {
     return this.#planned(request, (snapshot) => planCreate(listId, placement, inputs, snapshot));
   }
 
-  async update(item: ItemReplacement, expectedUpdatedAt: string): Promise<Written<null>> {
-    const attempt = (expected: string) =>
-      this.#db
-        .prepare(
-          `UPDATE items SET list_id = ?, title = ?, notes = ?, status = ?, assignee = ?,
-           assignee_fold = ?, rank = ?, updated_at = ?, created_by = ?, updated_by = ?, meta = ? WHERE id = ? AND updated_at = ?`,
-        )
-        .bind(
-          item.list_id,
-          item.title,
-          item.notes,
-          item.status,
-          item.assignee,
-          foldCase(item.assignee),
-          item.rank,
-          item.updated_at,
-          item.created_by,
-          item.updated_by,
-          serializeMeta(item.meta),
-          item.id,
-          expected,
-        );
-    try {
-      const seq = await updateIfUnchanged(this.#db, 'item', item.id, expectedUpdatedAt, attempt);
-      return { value: null, seq };
-    } catch (error) {
-      if (isForeignKeyViolation(error)) throw missingReference(item);
-      throw error;
+  async update(updates: readonly ItemUpdate[]): Promise<Written<PlacedItems>> {
+    if (!needsSnapshot(updates)) {
+      const written = await this.#writer.apply(planUnplacedUpdates(updates));
+      if (written !== null) return written;
     }
+    const request = {
+      listIds: updates.flatMap((update) => update.list_id ?? []),
+      listsOfItems: updates.flatMap((update) => (update.placement === undefined ? [] : update.id)),
+      itemIds: updates.map((update) => update.id),
+      statuses: updates.map((update) => update.status),
+    };
+    return this.#planned(request, (snapshot) => planUpdates(updates, snapshot));
   }
 
   async delete(ids: readonly number[]): Promise<Written<null>> {
