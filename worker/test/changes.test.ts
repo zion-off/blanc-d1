@@ -92,8 +92,8 @@ describe('subscribing to changes', () => {
     h = await createHarness();
   });
 
-  const subscribe = (headers: Record<string, string>) =>
-    h.request('/v1/changes', { headers: { Authorization: `Bearer ${TOKEN}`, ...headers } });
+  const subscribe = (headers: Record<string, string>, query = '') =>
+    h.request(`/v1/changes${query}`, { headers: { Authorization: `Bearer ${TOKEN}`, ...headers } });
 
   it('hands a WebSocket upgrade to the feed', async () => {
     const response = await subscribe({ Upgrade: 'websocket' });
@@ -110,6 +110,20 @@ describe('subscribing to changes', () => {
       error: { kind: 'upgrade_required', message: 'a WebSocket upgrade is required' },
     });
     assert.equal(h.feed.accepted.length, 0);
+  });
+
+  it('passes a resume position to the feed and refuses one that is not a seq', async () => {
+    assert.equal((await subscribe({ Upgrade: 'websocket' }, '?after=42')).status, 200);
+    assert.equal(new URL(h.feed.accepted[0]!.url).searchParams.get('after'), '42');
+
+    const largest = String(Number.MAX_SAFE_INTEGER);
+    assert.equal((await subscribe({ Upgrade: 'websocket' }, `?after=${largest}`)).status, 200);
+
+    for (const after of ['-1', 'x', '1.5', '', '01', String(Number.MAX_SAFE_INTEGER + 1)]) {
+      const response = await subscribe({ Upgrade: 'websocket' }, `?after=${after}`);
+      assert.equal(response.status, 422, after);
+    }
+    assert.equal(h.feed.accepted.length, 2);
   });
 
   it('requires the token', async () => {

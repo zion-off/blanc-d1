@@ -15,9 +15,11 @@ import {
   MAX_META_VALUE_LENGTH,
 } from '../src/domain/authorship.ts';
 import { MAX_NAME_LENGTH, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from '../src/domain/fields.ts';
+import { catchUp } from '../src/feed/catchUp.ts';
 import { ChangePump, type RelayPosition } from '../src/feed/pump.ts';
 import { BATCH_SIZE } from '../src/feed/relay.ts';
 import { trimExpired } from '../src/feed/retention.ts';
+import { parseStart } from '../src/feed/start.ts';
 import { encode, SocketSubscriber, type Socket } from '../src/feed/subscriber.ts';
 
 const item = (list_id: number, previous_list_id?: number): Change => ({
@@ -74,6 +76,31 @@ class MemoryLog implements ChangeLog {
   }
 }
 
+// HeldLog can hold its next read until released, as when a write commits
+// while D1 answers.
+class HeldLog extends MemoryLog {
+  #holdNext = false;
+  #release: () => void = () => {};
+
+  hold(): void {
+    this.#holdNext = true;
+  }
+
+  release(): void {
+    this.#release();
+  }
+
+  override async read(after: number, limit: number): Promise<LogWindow> {
+    const window = super.read(after, limit);
+    if (!this.#holdNext) return window;
+    this.#holdNext = false;
+    await new Promise<void>((resolve) => {
+      this.#release = resolve;
+    });
+    return window;
+  }
+}
+
 class FakeSocket implements Socket {
   sent: unknown[] = [];
   closed = false;
@@ -124,6 +151,20 @@ describe('inScope', () => {
     assert.ok(inScope(item(1), scope([2, 1])));
     assert.ok(inScope(item(1, 2), scope([2])));
     assert.ok(inScope(item(1), scope([], true)));
+  });
+});
+
+describe('parseStart', () => {
+  it('starts from the present without a seq and resumes after one', () => {
+    assert.deepEqual(parseStart(null), { kind: 'present' });
+    assert.deepEqual(parseStart('0'), { kind: 'resume', after: 0 });
+    assert.deepEqual(parseStart('42'), { kind: 'resume', after: 42 });
+  });
+
+  it('refuses anything that is not a seq', () => {
+    for (const after of ['', '-1', '1.5', '01', 'x', '1e3', String(Number.MAX_SAFE_INTEGER + 1)]) {
+      assert.equal(parseStart(after), null, after);
+    }
   });
 });
 
@@ -368,6 +409,139 @@ describe('ChangePump', () => {
     await pump.drain();
 
     assert.deepEqual(socket.sent, [{ seq: 1, change: list(1) }]);
+  });
+});
+
+describe('catchUp', () => {
+  it('sends a resuming subscriber what it missed and makes it live', async () => {
+    const log = new MemoryLog();
+    log.append(list(1), list(2), list(3));
+    const { socket, sub } = subscriber(1, { resuming: true, scope: watchAll });
+
+    await catchUp(log, sub, () => 3);
+
+    assert.deepEqual(
+      socket.sent.map((message) => (message as { seq: number }).seq),
+      [2, 3],
+    );
+    assert.deepEqual([sub.phase, sub.cursor], ['live', 3]);
+  });
+
+  it('keeps reading while the relay moves on', async () => {
+    const log = new MemoryLog();
+    log.append(list(1));
+    const { socket, sub } = subscriber(0, { resuming: true, scope: watchAll });
+    let delivered = 1;
+    const read = log.read.bind(log);
+    log.read = async (after, limit) => {
+      const window = await read(after, limit);
+      if (delivered === 1) {
+        log.append(list(2));
+        delivered = 2;
+      }
+      return window;
+    };
+
+    await catchUp(log, sub, () => delivered);
+
+    assert.equal(socket.sent.length, 2);
+    assert.equal(sub.phase, 'live');
+  });
+
+  describe('when a change is recorded while it reads', () => {
+    async function resumeWhileSeqTwoIsRelayed(live: SocketSubscriber[]) {
+      const log = new HeldLog();
+      log.append(list(1));
+      const { socket, sub } = subscriber(1, { resuming: true, scope: watchAll });
+      const pump = new ChangePump(
+        log,
+        { live: () => [...live, sub].filter((s) => s.phase === 'live') },
+        { load: () => ({ known: 1, delivered: 1 }), save: () => {} },
+      );
+
+      log.hold();
+      const caughtUp = catchUp(log, sub, () => pump.delivered);
+      log.append(list(2));
+      const relayed = pump.announce(2);
+      await new Promise((resolve) => setImmediate(resolve));
+      log.release();
+      await Promise.all([caughtUp, relayed]);
+      log.append(list(3));
+      await pump.announce(3);
+
+      return socket.sent.map((message) => (message as { seq: number }).seq);
+    }
+
+    it('still sends it when another subscriber is live and the relay delivered it first', async () => {
+      const other = subscriber(1, { scope: watchAll });
+
+      assert.deepEqual(await resumeWhileSeqTwoIsRelayed([other.sub]), [2, 3]);
+    });
+
+    it('still sends it when it is the only subscriber', async () => {
+      assert.deepEqual(await resumeWhileSeqTwoIsRelayed([]), [2, 3]);
+    });
+  });
+
+  it('stops when the subscriber can no longer be written to', async () => {
+    const log = new MemoryLog();
+    log.append(list(1), list(2));
+    const { socket, sub } = subscriber(0, { resuming: true, scope: watchAll });
+    socket.failing = true;
+    const read = log.read.bind(log);
+    log.read = (after, limit) =>
+      log.reads < 5 ? read(after, limit) : Promise.reject(new Error('still reading'));
+
+    await catchUp(log, sub, () => 2);
+
+    assert.equal(log.reads, 1);
+    assert.equal(socket.closed, true);
+  });
+
+  it('asks for a resync when what it missed was trimmed', async () => {
+    const log = new MemoryLog();
+    log.append(list(1), list(2), list(3));
+    log.trimThrough(2);
+    const { socket, sub } = subscriber(1, { resuming: true, scope: watchAll });
+
+    await catchUp(log, sub, () => 3);
+
+    assert.deepEqual(socket.sent, [{ seq: 3, resync: true }]);
+    assert.equal(sub.phase, 'live');
+  });
+
+  it('asks for a resync when the subscriber is ahead of the log, which restarted', async () => {
+    const log = new MemoryLog();
+    log.append(list(1));
+    const { socket, sub } = subscriber(40, { resuming: true, scope: watchAll });
+
+    await catchUp(log, sub, () => 1);
+
+    assert.deepEqual(socket.sent, [{ seq: 1, resync: true }]);
+  });
+
+  it('asks for a resync at the head of a log that restarted below what the relay delivered', async () => {
+    const log = new MemoryLog();
+    log.append(list(1), list(2));
+    const { socket, sub } = subscriber(1, { resuming: true, scope: watchAll });
+
+    await catchUp(log, sub, () => 50);
+
+    assert.deepEqual(socket.sent, [
+      { seq: 2, change: list(2) },
+      { seq: 2, resync: true },
+    ]);
+    assert.deepEqual([sub.phase, sub.cursor], ['live', 2]);
+  });
+
+  it('leaves the subscriber catching up when the log cannot be read', async () => {
+    const log = new MemoryLog();
+    log.failNextRead = true;
+    const { sub } = subscriber(0, { resuming: true, scope: watchAll });
+
+    await assert.rejects(catchUp(log, sub, () => 0));
+
+    assert.equal(sub.phase, 'catching_up');
   });
 });
 
