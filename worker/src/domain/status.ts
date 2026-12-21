@@ -12,6 +12,16 @@ export const statusSchema = z.object({
 });
 export type Status = z.output<typeof statusSchema>;
 
+// statusRecordSchema is a status as the store keeps and answers it, read
+// without the rules a request is checked against.
+export const statusRecordSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  category: categorySchema,
+  builtin: z.boolean(),
+  position: z.number(),
+}) satisfies z.ZodType<Status>;
+
 export const newStatusSchema = statusSchema.pick({ key: true, name: true, category: true });
 export type NewStatus = z.output<typeof newStatusSchema>;
 

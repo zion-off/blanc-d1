@@ -13,6 +13,20 @@ export const listSchema = z.object({
 });
 export type List = z.output<typeof listSchema>;
 
+// listRecordSchema is a list as the store keeps and answers it, read
+// without the rules a request is checked against.
+export const listRecordSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  assignee: z.string(),
+  archived: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  created_by: z.string(),
+  updated_by: z.string(),
+  meta: z.record(z.string(), z.string()),
+}) satisfies z.ZodType<List>;
+
 export const newListSchema = listSchema.omit({ id: true });
 export type NewList = z.output<typeof newListSchema>;
 

@@ -1,7 +1,14 @@
 import { alreadyExists } from '../../domain/errors.ts';
 import { foldCase } from '../../domain/fold.ts';
 import { z } from 'zod';
-import type { List, ListRepository, ListSummary, ListUpdate, NewList } from '../../domain/list.ts';
+import {
+  listRecordSchema,
+  type List,
+  type ListRepository,
+  type ListSummary,
+  type ListUpdate,
+  type NewList,
+} from '../../domain/list.ts';
 import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
 import { isUniqueViolation } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
@@ -9,15 +16,7 @@ import { execute, queryAll, queryExisting, queryOne, requireChange } from './que
 
 const flag = z.number().transform((value) => value !== 0);
 
-const listRow = z.object({
-  id: z.number(),
-  name: z.string(),
-  assignee: z.string(),
-  archived: flag,
-  created_at: z.string(),
-  updated_at: z.string(),
-  ...authorshipRow,
-});
+const listRow = listRecordSchema.extend({ archived: flag, ...authorshipRow });
 
 const listSummaryRow = listRow.extend({
   open: z.number(),

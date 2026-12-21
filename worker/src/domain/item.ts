@@ -25,6 +25,23 @@ export const itemSchema = z.object({
 });
 export type Item = z.output<typeof itemSchema>;
 
+// itemRecordSchema is an item as the store keeps and answers it. The store
+// wrote it, so it is read without the rules a request is checked against.
+export const itemRecordSchema = z.object({
+  id: z.number(),
+  list_id: z.number(),
+  title: z.string(),
+  notes: z.string(),
+  status: z.string(),
+  assignee: z.string(),
+  rank: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  created_by: z.string(),
+  updated_by: z.string(),
+  meta: z.record(z.string(), z.string()),
+});
+
 export const newItemSchema = itemSchema.omit({ id: true });
 export type NewItem = z.output<typeof newItemSchema>;
 

@@ -69,20 +69,37 @@ CREATE INDEX items_list_rank ON items (list_id, rank, id);
 
 CREATE INDEX items_status ON items (status);
 
+-- Every change, with the record as stored right after it, in commit order.
 CREATE TABLE changes (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   entity TEXT NOT NULL,
   op TEXT NOT NULL,
   list_id INTEGER NOT NULL DEFAULT 0,
-  ref TEXT NOT NULL
+  ref TEXT NOT NULL,
+  previous_list_id INTEGER,
+  record TEXT
 );
 
+-- A record carries every field of listRecordSchema, itemRecordSchema or
+-- statusRecordSchema (src/domain), which parse it, the same fields lists.ts
+-- and itemRows.ts read from the tables. A field added to a record goes into
+-- all of them. Nothing updates a status, so statuses have no update trigger.
 CREATE TRIGGER lists_created AFTER INSERT ON lists BEGIN
-  INSERT INTO changes (entity, op, list_id, ref) VALUES ('list', 'created', NEW.id, CAST(NEW.id AS TEXT));
+  INSERT INTO changes (entity, op, list_id, ref, record)
+  VALUES ('list', 'created', NEW.id, CAST(NEW.id AS TEXT), json_object(
+    'id', NEW.id, 'name', NEW.name, 'assignee', NEW.assignee,
+    'archived', json(CASE WHEN NEW.archived THEN 'true' ELSE 'false' END),
+    'created_at', NEW.created_at, 'updated_at', NEW.updated_at,
+    'created_by', NEW.created_by, 'updated_by', NEW.updated_by, 'meta', json(NEW.meta)));
 END;
 
 CREATE TRIGGER lists_updated AFTER UPDATE ON lists BEGIN
-  INSERT INTO changes (entity, op, list_id, ref) VALUES ('list', 'updated', NEW.id, CAST(NEW.id AS TEXT));
+  INSERT INTO changes (entity, op, list_id, ref, record)
+  VALUES ('list', 'updated', NEW.id, CAST(NEW.id AS TEXT), json_object(
+    'id', NEW.id, 'name', NEW.name, 'assignee', NEW.assignee,
+    'archived', json(CASE WHEN NEW.archived THEN 'true' ELSE 'false' END),
+    'created_at', NEW.created_at, 'updated_at', NEW.updated_at,
+    'created_by', NEW.created_by, 'updated_by', NEW.updated_by, 'meta', json(NEW.meta)));
 END;
 
 CREATE TRIGGER lists_deleted AFTER DELETE ON lists BEGIN
@@ -90,13 +107,21 @@ CREATE TRIGGER lists_deleted AFTER DELETE ON lists BEGIN
 END;
 
 CREATE TRIGGER items_created AFTER INSERT ON items BEGIN
-  INSERT INTO changes (entity, op, list_id, ref) VALUES ('item', 'created', NEW.list_id, CAST(NEW.id AS TEXT));
+  INSERT INTO changes (entity, op, list_id, ref, record)
+  VALUES ('item', 'created', NEW.list_id, CAST(NEW.id AS TEXT), json_object(
+    'id', NEW.id, 'list_id', NEW.list_id, 'title', NEW.title, 'notes', NEW.notes,
+    'status', NEW.status, 'assignee', NEW.assignee, 'rank', NEW.rank,
+    'created_at', NEW.created_at, 'updated_at', NEW.updated_at,
+    'created_by', NEW.created_by, 'updated_by', NEW.updated_by, 'meta', json(NEW.meta)));
 END;
 
 CREATE TRIGGER items_updated AFTER UPDATE ON items BEGIN
-  INSERT INTO changes (entity, op, list_id, ref) VALUES ('item', 'updated', NEW.list_id, CAST(NEW.id AS TEXT));
-  INSERT INTO changes (entity, op, list_id, ref)
-    SELECT 'item', 'updated', OLD.list_id, CAST(OLD.id AS TEXT) WHERE OLD.list_id <> NEW.list_id;
+  INSERT INTO changes (entity, op, list_id, ref, previous_list_id, record)
+  VALUES ('item', 'updated', NEW.list_id, CAST(NEW.id AS TEXT), NULLIF(OLD.list_id, NEW.list_id), json_object(
+    'id', NEW.id, 'list_id', NEW.list_id, 'title', NEW.title, 'notes', NEW.notes,
+    'status', NEW.status, 'assignee', NEW.assignee, 'rank', NEW.rank,
+    'created_at', NEW.created_at, 'updated_at', NEW.updated_at,
+    'created_by', NEW.created_by, 'updated_by', NEW.updated_by, 'meta', json(NEW.meta)));
 END;
 
 CREATE TRIGGER items_deleted AFTER DELETE ON items BEGIN
@@ -104,11 +129,10 @@ CREATE TRIGGER items_deleted AFTER DELETE ON items BEGIN
 END;
 
 CREATE TRIGGER statuses_created AFTER INSERT ON statuses BEGIN
-  INSERT INTO changes (entity, op, list_id, ref) VALUES ('status', 'created', 0, NEW.key);
-END;
-
-CREATE TRIGGER statuses_updated AFTER UPDATE ON statuses BEGIN
-  INSERT INTO changes (entity, op, list_id, ref) VALUES ('status', 'updated', 0, NEW.key);
+  INSERT INTO changes (entity, op, list_id, ref, record)
+  VALUES ('status', 'created', 0, NEW.key, json_object(
+    'key', NEW.key, 'name', NEW.name, 'category', NEW.category,
+    'builtin', json(CASE WHEN NEW.builtin THEN 'true' ELSE 'false' END), 'position', NEW.position));
 END;
 
 CREATE TRIGGER statuses_deleted AFTER DELETE ON statuses BEGIN

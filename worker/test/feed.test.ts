@@ -5,11 +5,12 @@ import { EMPTY_SCOPE, inScope } from '../src/domain/change.ts';
 import { fanOut, type Peer } from '../src/feed/fanOut.ts';
 import { BATCH_SIZE, ChangePump } from '../src/feed/pump.ts';
 
-const item = (list_id: number): Change => ({
+const item = (list_id: number, previous_list_id?: number): Change => ({
   entity: 'item',
-  op: 'created',
+  op: 'updated',
   list_id,
   ref: '1',
+  ...(previous_list_id === undefined ? {} : { previous_list_id }),
 });
 const list = (id: number): Change => ({
   entity: 'list',
@@ -51,10 +52,11 @@ describe('inScope', () => {
     assert.ok(inScope({ entity: 'status', op: 'created', list_id: 0, ref: 'x' }, EMPTY_SCOPE));
   });
 
-  it('passes an item only for a watched list or when every list is watched', () => {
+  it('passes an item for a watched list, the list it left, or when every list is watched', () => {
     assert.equal(inScope(item(1), EMPTY_SCOPE), false);
     assert.equal(inScope(item(1), scope([2])), false);
     assert.ok(inScope(item(1), scope([2, 1])));
+    assert.ok(inScope(item(1, 2), scope([2])));
     assert.ok(inScope(item(1), scope([], true)));
   });
 });
