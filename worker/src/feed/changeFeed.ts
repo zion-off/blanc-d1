@@ -1,13 +1,16 @@
 import { DurableObject } from 'cloudflare:workers';
 import { scopeSchema, type ChangeScope } from '../domain/change.ts';
 import { D1ChangeLog } from '../repositories/d1/changeLog.ts';
+import { catchUp } from './catchUp.ts';
 import { KvPositionStore } from './kvPositionStore.ts';
 import { ChangePump } from './pump.ts';
 import { TRIM_INTERVAL_MS, trimExpired } from './retention.ts';
+import { parseStart } from './start.ts';
 import { SocketSubscriber } from './subscriber.ts';
 
 type FeedEnv = { DB: D1Database };
 
+const BAD_REQUEST = 400;
 const POLICY_VIOLATION = 1008;
 const NORMAL_CLOSURE = 1000;
 const RETRY_DELAY_MS = 5_000;
@@ -18,6 +21,7 @@ const RETRY_DELAY_MS = 5_000;
 export class ChangeFeed extends DurableObject<FeedEnv> {
   readonly #log: D1ChangeLog;
   readonly #pump: ChangePump;
+  readonly #catchingUp = new Set<WebSocket>();
 
   constructor(ctx: DurableObjectState, env: FeedEnv) {
     super(ctx, env);
@@ -41,13 +45,18 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
   }
 
   async alarm(): Promise<void> {
-    let failed = false;
-    try {
-      await this.#pump.drain();
-    } catch (error) {
-      console.error('relaying changes failed', { message: String(error) });
-      failed = true;
-    }
+    const relayed = this.#pump.drain().then(
+      () => true,
+      (error: unknown) => {
+        console.error('relaying changes failed', { message: String(error) });
+        return false;
+      },
+    );
+    const outcomes = await Promise.all([
+      relayed,
+      ...this.ctx.getWebSockets().map((ws) => this.#catchUp(ws)),
+    ]);
+    let failed = outcomes.includes(false);
     let remaining = true;
     try {
       remaining = await trimExpired(this.#log, Date.now());
@@ -59,17 +68,24 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
     else if (remaining) await this.#scheduleWithin(TRIM_INTERVAL_MS);
   }
 
-  // fetch accepts a subscriber without reading the log. The subscriber hears
-  // the changes from now on.
-  async fetch(): Promise<Response> {
+  // fetch accepts a subscriber without reading the log. ?after=SEQ resumes
+  // after the last seq the subscriber heard; without it, the subscriber
+  // hears the changes from now on.
+  async fetch(request: Request): Promise<Response> {
+    const start = parseStart(new URL(request.url).searchParams.get('after'));
+    if (start === null) return new Response('after must be a change seq', { status: BAD_REQUEST });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    SocketSubscriber.startLive(server, this.#pump.known);
-    console.info('subscriber connected', { subscribers: this.ctx.getWebSockets().length });
+    if (start.kind === 'present') SocketSubscriber.startLive(server, this.#pump.known);
+    else SocketSubscriber.resume(server, start.after);
+    console.info('subscriber connected', {
+      subscribers: this.ctx.getWebSockets().length,
+      resuming: start.kind === 'resume',
+    });
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const scope = parseScope(message);
     if (scope === null) {
       console.warn('subscriber sent an invalid scope');
@@ -77,6 +93,7 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
       return;
     }
     new SocketSubscriber(ws).watch(scope);
+    if (!(await this.#catchUp(ws))) await this.#scheduleWithin(RETRY_DELAY_MS);
   }
 
   webSocketClose(ws: WebSocket): void {
@@ -86,6 +103,26 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
 
   webSocketError(_ws: WebSocket, error: unknown): void {
     console.warn('subscriber socket failed', { message: String(error) });
+  }
+
+  // catchUp catches up a subscriber that has its scope and is not live yet.
+  // It answers false when the log could not be read; the subscriber stays
+  // catching up, and the alarm tries again.
+  async #catchUp(ws: WebSocket): Promise<boolean> {
+    const subscriber = new SocketSubscriber(ws);
+    if (subscriber.phase !== 'catching_up' || this.#catchingUp.has(ws)) return true;
+    this.#catchingUp.add(ws);
+    try {
+      await catchUp(this.#log, subscriber, () => this.#pump.delivered);
+      return true;
+    } catch (error) {
+      console.warn('catching up a subscriber failed; trying again shortly', {
+        message: String(error),
+      });
+      return false;
+    } finally {
+      this.#catchingUp.delete(ws);
+    }
   }
 
   #subscribers(phase: SocketSubscriber['phase']): SocketSubscriber[] {
