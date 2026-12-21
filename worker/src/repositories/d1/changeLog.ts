@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import type { Change, ChangeLog, LogWindow, RecordedChange } from '../../domain/change.ts';
+import type { Change, ChangeLog, LogWindow } from '../../domain/change.ts';
 import { itemRecordSchema } from '../../domain/item.ts';
 import { listRecordSchema } from '../../domain/list.ts';
 import { statusRecordSchema } from '../../domain/status.ts';
-import { execute, queryAll, rowsOf } from './query.ts';
+import { rowsOf } from './query.ts';
 
 // RECORDS reads the record a change carries, which the triggers in the
 // migrations write as JSON.
@@ -34,22 +34,6 @@ export class D1ChangeLog implements ChangeLog {
 
   constructor(db: D1Database) {
     this.#db = db;
-  }
-
-  async after(seq: number, limit: number): Promise<RecordedChange[]> {
-    return queryAll(
-      this.#db
-        .prepare(
-          `SELECT seq, entity, op, list_id, ref, previous_list_id, record
-           FROM changes WHERE seq > ? ORDER BY seq LIMIT ?`,
-        )
-        .bind(seq, limit),
-      changeRow,
-    );
-  }
-
-  async discardThrough(seq: number): Promise<void> {
-    await execute(this.#db.prepare('DELETE FROM changes WHERE seq <= ?').bind(seq));
   }
 
   async read(after: number, limit: number): Promise<LogWindow> {
