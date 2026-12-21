@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -64,6 +65,8 @@ type fakeRemote struct {
 	failOn  string
 	dialErr error
 	sockets []*fakeSocket
+	// seedGate, when set, holds statuses.seed until it is closed.
+	seedGate chan struct{}
 }
 
 func (f *fakeRemote) Dial(context.Context) (feed.Conn, error) {
@@ -92,7 +95,17 @@ func (n fakeNotifier) Notify(method string, params any) error {
 
 func (f *fakeRemote) Host() string { return "worker.example" }
 
-func (f *fakeRemote) Call(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+func (f *fakeRemote) Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	f.mu.Lock()
+	gate := f.seedGate
+	f.mu.Unlock()
+	if method == "statuses.seed" && gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call{method, string(params)})
@@ -124,12 +137,46 @@ func newFixture() *fixture {
 	return f
 }
 
+func (f *fakeRemote) methods() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var methods []string
+	for _, c := range f.calls {
+		methods = append(methods, c.method)
+	}
+	return methods
+}
+
+// calledExcept returns the calls other than the background seed.
+func (f *fakeRemote) calledExcept(method string) []call {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var calls []call
+	for _, c := range f.calls {
+		if c.method != method {
+			calls = append(calls, c)
+		}
+	}
+	return calls
+}
+
 const initParams = `{"protocol_version":2,"options":{"url":"https://worker.example","token":"` + secret + `"},"builtin_statuses":[{"key":"todo"}]}`
 
+// initialize initializes the backend and, unless the seed is held, waits
+// until the background seed has reached the Worker.
 func (f *fixture) initialize(t *testing.T) {
 	t.Helper()
 	if _, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(initParams)); err != nil {
 		t.Fatal(err)
+	}
+	t.Cleanup(f.backend.Close)
+	if f.remote.seedGate != nil {
+		return
+	}
+	for deadline := time.Now().Add(5 * time.Second); !slices.Contains(f.remote.methods(), "statuses.seed"); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the built-in statuses were not seeded")
+		}
 	}
 }
 
@@ -142,14 +189,17 @@ func rpcError(t *testing.T, err error) *jsonrpc.Error {
 	return rpc
 }
 
-func TestInitializeConnectsSeedsTheBuiltinStatusesAndReportsTheChangeFeed(t *testing.T) {
+func TestInitializeConnectsAndReportsTheChangeFeedWithoutWaitingForTheSeed(t *testing.T) {
 	f := newFixture()
+	f.remote.seedGate = make(chan struct{})
+	defer close(f.remote.seedGate)
 
 	result, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(initParams))
 
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer f.backend.Close()
 	var reply struct {
 		ProtocolVersion int             `json:"protocol_version"`
 		Name            string          `json:"name"`
@@ -164,9 +214,37 @@ func TestInitializeConnectsSeedsTheBuiltinStatusesAndReportsTheChangeFeed(t *tes
 	if f.url != "https://worker.example" || f.token != secret {
 		t.Errorf("connected with url %q and token %q", f.url, f.token)
 	}
-	want := []call{{"statuses.seed", `{"statuses":[{"key":"todo"}]}`}}
-	if len(f.remote.calls) != 1 || f.remote.calls[0] != want[0] {
-		t.Errorf("calls = %v, want %v", f.remote.calls, want)
+}
+
+func TestReadsDoNotWaitForTheSeedButWritesDo(t *testing.T) {
+	f := newFixture()
+	f.remote.seedGate = make(chan struct{})
+	f.initialize(t)
+
+	if _, err := f.backend.Handle(context.Background(), "lists.all", nil); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() {
+		_, err := f.backend.Handle(context.Background(), "lists.create", json.RawMessage(`{}`))
+		written <- err
+	}()
+	select {
+	case <-written:
+		t.Fatal("a write went ahead of the seed")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(f.remote.seedGate)
+
+	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"lists.all", "statuses.seed", "lists.create"}
+	if got := f.remote.methods(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+	if seed := f.remote.calls[1]; seed.params != `{"statuses":[{"key":"todo"}]}` {
+		t.Errorf("seed params = %s", seed.params)
 	}
 }
 
@@ -202,19 +280,26 @@ func TestInitializeCanOnlyHappenOnce(t *testing.T) {
 	}
 }
 
-func TestAFailedSeedLeavesTheBackendUninitialized(t *testing.T) {
+func TestAFailedSeedFailsTheNextWriteAndTheWriteAfterItSeedsAgain(t *testing.T) {
 	f := newFixture()
 	f.remote.err = &worker.Error{Kind: "unauthorized", Message: "Unauthorized"}
+	f.remote.failOn = "statuses.seed"
+	f.initialize(t)
 
-	_, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(initParams))
+	_, err := f.backend.Handle(context.Background(), "lists.create", json.RawMessage(`{}`))
 
 	got := rpcError(t, err)
 	if got.Kind != "internal" || !strings.Contains(got.Message, "store.d1.token") {
 		t.Errorf("err = %+v, want a hint about the token", got)
 	}
+	f.remote.mu.Lock()
 	f.remote.err = nil
-	if _, err := f.backend.Handle(context.Background(), "lists.all", nil); rpcError(t, err).Code != jsonrpc.CodeNotInitialized {
-		t.Error("the backend must stay uninitialized after a failed handshake")
+	f.remote.mu.Unlock()
+	if _, err := f.backend.Handle(context.Background(), "lists.create", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.remote.methods(); got[len(got)-2] != "statuses.seed" || got[len(got)-1] != "lists.create" {
+		t.Errorf("calls = %v, want the seed again before the write", got)
 	}
 }
 
@@ -239,7 +324,6 @@ func TestEveryStoreMethodIsForwardedWithItsParametersAndResultUntouched(t *testi
 	}
 	f := newFixture()
 	f.initialize(t)
-	f.remote.calls = nil
 	f.remote.result = `{"answer":[1,2,3]}`
 
 	for _, method := range methods {
@@ -249,13 +333,13 @@ func TestEveryStoreMethodIsForwardedWithItsParametersAndResultUntouched(t *testi
 		if err != nil || string(result) != `{"answer":[1,2,3]}` {
 			t.Errorf("%s: result %q, err %v", method, result, err)
 		}
-		last := f.remote.calls[len(f.remote.calls)-1]
-		if last.method != method || last.params != params {
+		calls := f.remote.calledExcept("statuses.seed")
+		if last := calls[len(calls)-1]; last.method != method || last.params != params {
 			t.Errorf("%s: forwarded %+v", method, last)
 		}
 	}
-	if len(f.remote.calls) != len(methods) {
-		t.Errorf("%d calls for %d methods", len(f.remote.calls), len(methods))
+	if calls := f.remote.calledExcept("statuses.seed"); len(calls) != len(methods) {
+		t.Errorf("%d calls for %d methods", len(calls), len(methods))
 	}
 }
 
@@ -270,7 +354,6 @@ func TestAuthorshipAndMetadataTravelBothWaysByteForByte(t *testing.T) {
 	for method, params := range cases {
 		f := newFixture()
 		f.initialize(t)
-		f.remote.calls = nil
 		f.remote.result = `{"items":[{"id":1,` + fields + `}],"respaced":[]}`
 
 		result, err := f.backend.Handle(context.Background(), method, json.RawMessage(params))
@@ -278,8 +361,8 @@ func TestAuthorshipAndMetadataTravelBothWaysByteForByte(t *testing.T) {
 		if err != nil || string(result) != f.remote.result {
 			t.Errorf("%s: result %q, err %v", method, result, err)
 		}
-		if len(f.remote.calls) != 1 || f.remote.calls[0].params != params {
-			t.Errorf("%s: forwarded %+v, want %s", method, f.remote.calls, params)
+		if calls := f.remote.calledExcept("statuses.seed"); len(calls) != 1 || calls[0].params != params {
+			t.Errorf("%s: forwarded %+v, want %s", method, calls, params)
 		}
 	}
 }
