@@ -6,8 +6,13 @@ import {
   itemParams,
   itemUpdate,
   listParams,
+  listUpdate,
   TIME,
 } from './support/harness.ts';
+
+type Row = { id: number; title: string };
+
+const titlesOf = (entry: { items: Row[] }) => entry.items.map((item) => item.title);
 
 describe('items', () => {
   let h: Harness;
@@ -77,7 +82,68 @@ describe('items', () => {
     });
   });
 
-  describe('items.by_list', () => {
+  describe('items.by_lists', () => {
+    it('answers one entry per distinct list id in order, empty for an unknown list', async () => {
+      const home = (await h.ok('lists.create', listParams('Home', { archived: true }))).list.id;
+      await h.item(listId, 'work item');
+      await h.item(home, 'home item');
+
+      const { lists } = await h.ok('items.by_lists', {
+        scope: { list_ids: [home, 99, listId, home] },
+      });
+
+      assert.deepEqual(
+        lists.map((entry: { list_id: number; items: Row[] }) => [entry.list_id, titlesOf(entry)]),
+        [
+          [home, ['home item']],
+          [99, []],
+          [listId, ['work item']],
+        ],
+      );
+    });
+
+    it('answers every list that is not archived, by id, with all_lists', async () => {
+      const home = (await h.ok('lists.create', listParams('Home'))).list.id;
+      const { list: old } = await h.ok('lists.create', listParams('Old'));
+      await h.ok('lists.update', listUpdate(old, { archived: true }));
+      await h.item(home, 'home item');
+
+      const read = async (scope: unknown) =>
+        (await h.ok('items.by_lists', { scope })).lists.map(
+          (entry: { list_id: number; items: Row[] }) => [entry.list_id, titlesOf(entry)],
+        );
+
+      assert.deepEqual(await read({ all_lists: true }), [
+        [listId, []],
+        [home, ['home item']],
+      ]);
+      assert.deepEqual(await read({ all_lists: true, include_archived: true }), [
+        [listId, []],
+        [home, ['home item']],
+        [old.id, []],
+      ]);
+      assert.deepEqual(await read({ all_lists: false, list_ids: [old.id] }), [[old.id, []]]);
+      assert.deepEqual(
+        await read({ all_lists: true, list_ids: [] }),
+        await read({ all_lists: true }),
+      );
+    });
+
+    it('refuses a scope with both list_ids and all_lists, with neither, or with no ids', async () => {
+      for (const scope of [{ all_lists: true, list_ids: [1] }, {}, { list_ids: [] }]) {
+        const reply = await h.call('items.by_lists', { scope });
+        assert.equal(reply.body.error.kind, 'invalid', JSON.stringify(scope));
+      }
+    });
+
+    it('takes the list ids as one parameter, so any number of lists can be read', async () => {
+      const ids = Array.from({ length: 500 }, (_, i) => i + 1);
+
+      const { lists } = await h.ok('items.by_lists', { scope: { list_ids: ids } });
+
+      assert.equal(lists.length, 500);
+    });
+
     it('orders items by rank compared bytewise, then by id', async () => {
       for (const [title, rank] of [
         ['lower', 'a0'],
@@ -108,6 +174,17 @@ describe('items', () => {
       assert.deepEqual(await h.titles(listId), ['a', 'b', 'c']);
     });
 
+    it('keeps the entry of a list whose items all fail the filter', async () => {
+      await h.item(listId, 'a');
+
+      const { lists } = await h.ok('items.by_lists', {
+        scope: { list_ids: [listId] },
+        filter: { statuses: ['done'] },
+      });
+
+      assert.deepEqual(lists, [{ list_id: listId, items: [] }]);
+    });
+
     it('matches text in the title or the notes as a substring ignoring case', async () => {
       await h.item(listId, 'Write REPORT');
       await h.item(listId, 'other', { notes: 'see report' });
@@ -116,12 +193,15 @@ describe('items', () => {
       assert.deepEqual(await h.titles(listId, { text: 'report' }), ['Write REPORT', 'other']);
     });
 
-    it('compares assignees and search text ignoring the case of any letter', async () => {
+    it('compares assignees and search text with Unicode simple case folding', async () => {
       await h.item(listId, 'Read the ΟΔΥΣΣΕΥΣ chapter', { assignee: 'ZOË' });
-      await h.item(listId, 'Unrelated');
+      await h.item(listId, 'Kelvin', { assignee: '\u212aate' });
+      await h.item(listId, 'Unrelated', { assignee: 'ı' });
 
       assert.deepEqual(await h.titles(listId, { assignee: 'zoë' }), ['Read the ΟΔΥΣΣΕΥΣ chapter']);
       assert.deepEqual(await h.titles(listId, { text: 'οδυσσευς' }), ['Read the ΟΔΥΣΣΕΥΣ chapter']);
+      assert.deepEqual(await h.titles(listId, { assignee: 'kate' }), ['Kelvin']);
+      assert.deepEqual(await h.titles(listId, { assignee: 'i' }), []);
     });
 
     it('treats percent, underscore and backslash in the search text literally', async () => {
@@ -137,7 +217,8 @@ describe('items', () => {
 
     it('accepts a status filter up to the cap and refuses more, or a longer search text', async () => {
       const keys = (count: number) => Array.from({ length: count }, (_, i) => `status-${i}`);
-      const read = (filter: unknown) => h.call('items.by_list', { list_id: listId, filter });
+      const read = (filter: unknown) =>
+        h.call('items.by_lists', { scope: { list_ids: [listId] }, filter });
 
       assert.equal((await read({ statuses: keys(50) })).status, 200);
       const beyond = await read({ statuses: keys(51) });

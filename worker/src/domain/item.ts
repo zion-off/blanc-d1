@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { authorshipShape } from './authorship.ts';
-import { foldCase } from './fold.ts';
 import {
   id,
   MAX_LIST_VALUES,
@@ -10,6 +9,7 @@ import {
   MAX_TITLE_LENGTH,
   timestamp,
 } from './fields.ts';
+import { foldCase } from './fold.ts';
 import type { Written } from './written.ts';
 
 export const itemSchema = z.object({
@@ -61,18 +61,41 @@ export const filterSchema = z.object({
 });
 export type ItemFilter = z.output<typeof filterSchema>;
 
-export function filterMatcher(filter: ItemFilter): (item: Item) => boolean {
-  const assignee = foldCase(filter.assignee ?? '');
-  const text = foldCase(filter.text ?? '');
+export type ListScope = { list_ids: number[] } | { all_lists: true; include_archived: boolean };
+
+// An empty list_ids is the same as leaving it out.
+export const listScopeSchema = z
+  .object({
+    list_ids: z.array(id).optional(),
+    all_lists: z.boolean().optional(),
+    include_archived: z.boolean().optional(),
+  })
+  .transform(({ list_ids, ...rest }) => ({
+    ...rest,
+    list_ids: list_ids?.length === 0 ? undefined : list_ids,
+  }))
+  .refine(
+    (scope) => (scope.all_lists === true) !== (scope.list_ids !== undefined),
+    'a scope takes either list_ids or all_lists',
+  )
+  .transform((scope): ListScope =>
+    scope.list_ids === undefined
+      ? { all_lists: true, include_archived: scope.include_archived ?? false }
+      : { list_ids: scope.list_ids },
+  );
+
+export function textMatcher(text: string | undefined): (item: Item) => boolean {
+  const folded = foldCase(text ?? '');
   return (item) =>
-    (assignee === '' || foldCase(item.assignee) === assignee) &&
-    (text === '' || foldCase(item.title).includes(text) || foldCase(item.notes).includes(text));
+    folded === '' || foldCase(item.title).includes(folded) || foldCase(item.notes).includes(folded);
 }
+
+export type ListItems = { list_id: number; items: Item[] };
 
 export interface ItemRepository {
   create(item: NewItem): Promise<Written<Item>>;
   get(ids: readonly number[]): Promise<Item[]>;
-  byList(listId: number, filter: ItemFilter): Promise<Item[]>;
+  byLists(scope: ListScope, filter: ItemFilter): Promise<ListItems[]>;
   update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>>;
   delete(id: number): Promise<Written<null>>;
 }

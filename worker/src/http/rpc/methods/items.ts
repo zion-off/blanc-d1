@@ -4,6 +4,7 @@ import {
   filterSchema,
   guardedItemUpdateSchema,
   itemSchema,
+  listScopeSchema,
   newItemSchema,
 } from '../../../domain/item.ts';
 import { keyed, methodsOf } from '../method.ts';
@@ -18,9 +19,9 @@ export const itemMethods = [
   ),
   read('items.get', ids, async (items, params) => ({ items: await items.get(params.ids) })),
   read(
-    'items.by_list',
-    z.object({ list_id: itemSchema.shape.list_id, filter: filterSchema.default({}) }),
-    async (items, { list_id, filter }) => ({ items: await items.byList(list_id, filter) }),
+    'items.by_lists',
+    z.object({ scope: listScopeSchema, filter: filterSchema.optional() }),
+    async (items, { scope, filter }) => ({ lists: await items.byLists(scope, filter ?? {}) }),
   ),
   write('items.update', guardedItemUpdateSchema, async (items, { item, expected_updated_at }) =>
     items.update(item, expected_updated_at),

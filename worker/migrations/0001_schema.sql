@@ -27,6 +27,10 @@ DROP TABLE IF EXISTS statuses;
 CREATE TABLE IF NOT EXISTS schema_migrations (id INTEGER PRIMARY KEY);
 INSERT OR IGNORE INTO schema_migrations (id) VALUES (1), (2), (3), (4), (5);
 
+-- AUTOINCREMENT keeps the ids of deleted lists, items and changes from coming
+-- back. name_fold and assignee_fold hold name and assignee folded the way
+-- blanc's domain.FoldCase folds them (src/domain/fold.ts); the Worker writes
+-- them with every name and assignee, and compares names and assignees by them.
 CREATE TABLE lists (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -57,6 +61,7 @@ CREATE TABLE items (
   notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL REFERENCES statuses (key) ON DELETE RESTRICT,
   assignee TEXT NOT NULL DEFAULT '',
+  assignee_fold TEXT NOT NULL DEFAULT '',
   rank TEXT NOT NULL COLLATE BINARY,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,

@@ -99,7 +99,7 @@ describe('authorship and metadata', () => {
       updateParams: itemUpdate,
       reads: async (stored) => [
         await h.stored(stored.id),
-        (await h.ok('items.by_list', { list_id: listId })).items[0],
+        (await h.ok('items.by_lists', { scope: { list_ids: [listId] } })).lists[0].items[0],
       ],
     },
   ];
