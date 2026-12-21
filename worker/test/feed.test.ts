@@ -411,6 +411,21 @@ describe('ChangePump', () => {
     assert.deepEqual([pump.known, pump.delivered], [1, 1]);
   });
 
+  it('asks live subscribers to resync when the log lacks a change a write announced', async () => {
+    const log = new MemoryLog();
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
+    log.append(list(1));
+
+    await pump.announce(3);
+
+    assert.deepEqual(socket.sent, [
+      { seq: 1, change: list(1) },
+      { seq: 1, resync: true },
+    ]);
+    assert.deepEqual([pump.known, pump.delivered], [1, 1]);
+  });
+
   it('reads nothing for a write announced after a later one was relayed', async () => {
     const log = new MemoryLog();
     const { socket, sub } = subscriber(0, { scope: watchAll });

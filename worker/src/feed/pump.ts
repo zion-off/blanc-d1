@@ -24,7 +24,6 @@ export class ChangePump {
   readonly #store: PositionStore;
   readonly #position: RelayPosition;
   #running: Promise<void> | null = null;
-  #again = false;
 
   constructor(log: ChangeLog, audience: Audience, store: PositionStore) {
     this.#log = log;
@@ -56,12 +55,10 @@ export class ChangePump {
     return this.drain();
   }
 
-  // drain relays everything recorded after what was delivered.
+  // drain relays everything recorded after what was delivered, and keeps
+  // reading while writes announce more.
   drain(): Promise<void> {
-    if (this.#running !== null) {
-      this.#again = true;
-      return this.#running;
-    }
+    if (this.#running !== null) return this.#running;
     const run = this.#drain().finally(() => {
       this.#running = null;
     });
@@ -71,21 +68,16 @@ export class ChangePump {
 
   async #drain(): Promise<void> {
     const position = this.#position;
-    this.#again = false;
     await relay(this.#log, {
       get after() {
         return position.delivered;
       },
       get goal() {
-        return position.delivered;
+        return position.known;
       },
       lost: (window) => this.#resyncAll(window),
       pass: (changes) => this.#relay(changes),
-      more: (full) => {
-        const more = full || this.#again;
-        this.#again = false;
-        return more;
-      },
+      more: (full) => full || position.delivered < position.known,
     });
   }
 
