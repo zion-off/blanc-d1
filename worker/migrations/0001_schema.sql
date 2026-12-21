@@ -12,6 +12,9 @@ DROP TRIGGER IF EXISTS lists_deleted;
 DROP TRIGGER IF EXISTS items_created;
 DROP TRIGGER IF EXISTS items_updated;
 DROP TRIGGER IF EXISTS items_deleted;
+DROP TRIGGER IF EXISTS items_order_created;
+DROP TRIGGER IF EXISTS items_order_updated;
+DROP TRIGGER IF EXISTS items_order_deleted;
 DROP TRIGGER IF EXISTS statuses_created;
 DROP TRIGGER IF EXISTS statuses_updated;
 DROP TRIGGER IF EXISTS statuses_deleted;
@@ -33,6 +36,9 @@ INSERT OR IGNORE INTO schema_migrations (id) VALUES (1), (2), (3), (4), (5);
 -- back. name_fold and assignee_fold hold name and assignee folded the way
 -- blanc's domain.FoldCase folds them (src/domain/fold.ts); the Worker writes
 -- them with every name and assignee, and compares names and assignees by them.
+-- order_version counts the changes to the items and ranks of a list: a write
+-- that placed items from a snapshot of the list checks that it was not
+-- changed in between (see write_guard).
 CREATE TABLE lists (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -43,7 +49,8 @@ CREATE TABLE lists (
   updated_at TEXT NOT NULL,
   created_by TEXT NOT NULL DEFAULT 'user',
   updated_by TEXT NOT NULL DEFAULT 'user',
-  meta TEXT NOT NULL DEFAULT '{}'
+  meta TEXT NOT NULL DEFAULT '{}',
+  order_version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX lists_name_fold ON lists (name_fold);
@@ -78,6 +85,19 @@ CREATE INDEX items_status ON items (status);
 
 CREATE INDEX items_list_status ON items (list_id, status);
 
+CREATE TRIGGER items_order_created AFTER INSERT ON items BEGIN
+  UPDATE lists SET order_version = order_version + 1 WHERE id = NEW.list_id;
+END;
+
+CREATE TRIGGER items_order_updated AFTER UPDATE OF list_id, rank ON items
+WHEN OLD.list_id <> NEW.list_id OR OLD.rank <> NEW.rank BEGIN
+  UPDATE lists SET order_version = order_version + 1 WHERE id IN (OLD.list_id, NEW.list_id);
+END;
+
+CREATE TRIGGER items_order_deleted AFTER DELETE ON items BEGIN
+  UPDATE lists SET order_version = order_version + 1 WHERE id = OLD.list_id;
+END;
+
 -- Inserting a row whose held is not 1 aborts the statement, and with it the
 -- batch it belongs to: a write states what it read as a guard this way.
 CREATE VIEW write_guard AS SELECT 1 AS held WHERE 0;
@@ -110,7 +130,7 @@ CREATE TRIGGER lists_created AFTER INSERT ON lists BEGIN
     'created_by', NEW.created_by, 'updated_by', NEW.updated_by, 'meta', json(NEW.meta)));
 END;
 
-CREATE TRIGGER lists_updated AFTER UPDATE ON lists BEGIN
+CREATE TRIGGER lists_updated AFTER UPDATE OF name, assignee, archived, updated_at, updated_by, meta ON lists BEGIN
   INSERT INTO changes (entity, op, list_id, ref, record)
   VALUES ('list', 'updated', NEW.id, CAST(NEW.id AS TEXT), json_object(
     'id', NEW.id, 'name', NEW.name, 'assignee', NEW.assignee,
