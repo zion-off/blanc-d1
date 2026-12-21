@@ -62,6 +62,21 @@ describe('items', () => {
     });
   });
 
+  describe('items.get', () => {
+    it('returns the items in the order their ids first appear, leaving out unknown ones', async () => {
+      const a = await h.item(listId, 'a');
+      const b = await h.item(listId, 'b');
+
+      const { items } = await h.ok('items.get', { ids: [b.id, 42, a.id, b.id] });
+
+      assert.deepEqual(items, [b, a]);
+    });
+
+    it('refuses an empty list of ids', async () => {
+      assert.equal((await h.call('items.get', { ids: [] })).body.error.kind, 'invalid');
+    });
+  });
+
   describe('items.by_list', () => {
     it('orders items by rank compared bytewise, then by id', async () => {
       for (const [title, rank] of [
@@ -184,7 +199,7 @@ describe('items', () => {
 
       await h.ok('items.delete', { id: item.id });
 
-      assert.equal((await h.call('items.get', { id: item.id })).status, 404);
+      assert.equal(await h.stored(item.id), undefined);
       assert.equal((await h.call('items.delete', { id: item.id })).status, 404);
     });
   });

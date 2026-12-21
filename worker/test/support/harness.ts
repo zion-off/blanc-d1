@@ -110,7 +110,7 @@ export async function createHarness(
 
   const item = async (listId: number, title: string, extra: Record<string, unknown> = {}) =>
     (await ok('items.create', itemParams(listId, title, extra))).item;
-  const stored = async (id: number) => (await ok('items.get', { id })).item;
+  const stored = async (id: number) => (await ok('items.get', { ids: [id] })).items[0];
   const titles = async (listId: number, filter: unknown = {}) =>
     (await ok('items.by_list', { list_id: listId, filter })).items.map(
       (i: { title: string }) => i.title,

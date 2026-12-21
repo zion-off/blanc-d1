@@ -1,5 +1,25 @@
 import { z } from 'zod';
-import { notFound, type Entity } from '../../domain/errors.ts';
+import { invalid, notFound, type Entity } from '../../domain/errors.ts';
+
+// D1 refuses a string longer than this many bytes, bound parameters
+// included.
+const MAX_VALUE_BYTES = 2_000_000;
+const MAX_UTF8_BYTES_PER_UTF16_UNIT = 3;
+
+// jsonParam is value as one JSON parameter. A value D1 would refuse makes
+// the request invalid, with the limit named.
+export function jsonParam(value: unknown): string {
+  const json = JSON.stringify(value);
+  if (json.length * MAX_UTF8_BYTES_PER_UTF16_UNIT <= MAX_VALUE_BYTES) return json;
+  const bytes = new TextEncoder().encode(json).length;
+  if (bytes > MAX_VALUE_BYTES) {
+    throw invalid(
+      `the request needs ${bytes.toLocaleString('en-US')} bytes in one D1 value, ` +
+        `more than the ${MAX_VALUE_BYTES.toLocaleString('en-US')} bytes D1 takes; send fewer entries at a time`,
+    );
+  }
+  return json;
+}
 
 export async function queryAll<S extends z.ZodType>(
   statement: D1PreparedStatement,

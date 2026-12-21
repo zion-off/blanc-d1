@@ -52,6 +52,7 @@ describe('announcing changes', () => {
     await h.ok('lists.summaries');
     await h.ok('lists.find_by_name', { name: 'Work' });
     await h.ok('items.by_list', { list_id: list.id });
+    await h.ok('items.get', { ids: [1] });
     await h.ok('statuses.all');
     await h.request('/v1/health', { headers: { Authorization: `Bearer ${TOKEN}` } });
 

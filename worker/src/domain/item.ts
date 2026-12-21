@@ -71,7 +71,7 @@ export function filterMatcher(filter: ItemFilter): (item: Item) => boolean {
 
 export interface ItemRepository {
   create(item: NewItem): Promise<Written<Item>>;
-  get(id: number): Promise<Item>;
+  get(ids: readonly number[]): Promise<Item[]>;
   byList(listId: number, filter: ItemFilter): Promise<Item[]>;
   update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>>;
   delete(id: number): Promise<Written<null>>;
