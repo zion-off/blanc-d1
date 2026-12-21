@@ -6,7 +6,7 @@ GOOS    ?= $(shell go env GOOS)
 GOARCH  ?= $(shell go env GOARCH)
 ARCHIVE  = $(BIN)_$(VERSION)_$(GOOS)_$(GOARCH)
 
-.PHONY: build package shellcheck test-install clean
+.PHONY: build package shellcheck test-install clean vectors
 
 build:
 	@mkdir -p $(BINDIR)
@@ -27,3 +27,16 @@ test-install:
 
 clean:
 	rm -rf $(BINDIR) $(DIST)
+
+# BLANC is a checkout of github.com/zion-off/blanc. vectors copies its rank
+# test vectors, which test/rank.test.ts in worker/ replays against the
+# TypeScript port, and records the blanc commit they came from, so it
+# refuses vectors that differ from that commit.
+BLANC   ?= ../blanc
+VECTORS := worker/test/fixtures/rank-vectors
+
+vectors:
+	@test -z "$$(git -C $(BLANC) status --porcelain -- internal/rank/testdata)" || \
+		{ echo "$(BLANC) has uncommitted changes in internal/rank/testdata; commit them first" >&2; exit 1; }
+	cp $(BLANC)/internal/rank/testdata/vectors.json $(VECTORS).json
+	git -C $(BLANC) rev-parse HEAD > $(VECTORS).commit
