@@ -411,16 +411,19 @@ describe('ChangePump', () => {
     assert.deepEqual([pump.known, pump.delivered], [1, 1]);
   });
 
-  it('finds out at the next write that the log restarted below what it delivered', async () => {
+  it('reads nothing for a write announced after a later one was relayed', async () => {
     const log = new MemoryLog();
-    const { socket, sub } = subscriber(50, { scope: watchAll });
-    const { pump } = pumpOver(log, [sub], { known: 50, delivered: 50 });
-    log.append(list(1), list(2));
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
+    log.append(list(1), list(2), list(3));
+    await pump.announce(3);
 
     await pump.announce(2);
+    await pump.announce(1);
 
-    assert.deepEqual(socket.sent, [{ seq: 2, resync: true }]);
-    assert.deepEqual([pump.known, pump.delivered], [2, 2]);
+    assert.equal(log.reads, 1);
+    assert.equal(socket.sent.length, 3);
+    assert.deepEqual([pump.known, pump.delivered], [3, 3]);
   });
 
   it('reports a failed read and relays the changes on the next drain', async () => {

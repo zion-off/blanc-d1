@@ -42,9 +42,8 @@ export class ChangePump {
   }
 
   // announce learns that the log reached seq. Without live subscribers there
-  // is nobody to relay to, so it reads nothing. A seq below what was
-  // delivered was relayed already, unless the log restarted, which a drain
-  // finds out.
+  // is nobody to relay to, so it reads nothing. Nor does it for a seq up to
+  // what was delivered, which was relayed already.
   announce(seq: number): Promise<void> {
     this.#position.known = Math.max(this.#position.known, seq);
     if (this.#audience.live().length === 0) {
@@ -53,8 +52,7 @@ export class ChangePump {
       return Promise.resolve();
     }
     this.#store.save(this.#position);
-    const relayed = seq === this.#position.delivered && seq === this.#position.known;
-    if (relayed && this.#running === null) return Promise.resolve();
+    if (seq <= this.#position.delivered && this.#running === null) return Promise.resolve();
     return this.drain();
   }
 
