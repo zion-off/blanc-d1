@@ -90,14 +90,14 @@ func (s *subscription) awaitConfirmation(ctx context.Context, scope Scope) {
 	s.mu.Lock()
 	conn := s.conn
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, confirmTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.hub.confirmTimeout)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
 	if s.worker.await(ctx, conn, scope) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return
 	}
-	s.log.Warn("the Worker did not confirm the scope in time; reconnecting", "after", confirmTimeout)
+	s.log.Warn("the Worker did not confirm the scope in time; reconnecting", "after", s.hub.confirmTimeout)
 	s.drop(conn)
 }
 

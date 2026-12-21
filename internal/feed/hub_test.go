@@ -454,6 +454,21 @@ func returnsSoon(returned <-chan struct{}) bool {
 
 const confirmed = `{"seq":4,"watched":true}`
 
+func TestTheFirstWatchOfANewSubscriptionReturnsWithoutTheWorkerConfirmingIt(t *testing.T) {
+	hub, dialer, _ := newHub(t)
+	hub.SetConfirmTimeout(time.Hour)
+	conn := subscribe(t, hub, dialer, "sub-1")
+
+	select {
+	case <-watchReturns(hub, feed.Scope{ListIDs: []int64{1}}):
+	case <-time.After(wait):
+		t.Fatal("the watch waited for a confirmation, holding back what blanc sent after it")
+	}
+	if got := conn.nextWrite(t); len(got.ListIDs) != 1 || got.ListIDs[0] != 1 {
+		t.Errorf("scope sent = %+v", got)
+	}
+}
+
 func TestAWatchWiderThanTheScopeTheWorkerConfirmedReturnsOnceItConfirmsTheNewOne(t *testing.T) {
 	hub, dialer, _ := newHub(t)
 	conn := subscribe(t, hub, dialer, "sub-1")
