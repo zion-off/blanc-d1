@@ -124,6 +124,8 @@ export function textMatcher(text: string | undefined): (item: Item) => boolean {
 
 export type ListItems = { list_id: number; items: Item[] };
 
+export type PlacedItems = { items: Item[]; respaced: Item[] };
+
 export interface ItemRepository {
   create(item: NewItem): Promise<Written<Item>>;
   get(ids: readonly number[]): Promise<Item[]>;
