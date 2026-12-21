@@ -31,6 +31,11 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 start_worker() {
+  (cd "$root/worker" && CI=1 WRANGLER_SEND_METRICS=false npx wrangler d1 migrations apply DB --local --persist-to "$work/$1" >"$work/$1.migrations.log" 2>&1) || {
+    echo "the migrations failed; see their log:" >&2
+    cat "$work/$1.migrations.log" >&2
+    return 1
+  }
   (cd "$root/worker" && exec setsid npx wrangler dev --port "$port" --persist-to "$work/$1" --var "TOKEN:$token" >"$work/$1.log" 2>&1) &
   worker_pid=$!
   tries=0

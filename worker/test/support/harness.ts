@@ -7,6 +7,7 @@ import { createApp } from '../../src/http/app.ts';
 import type { AttemptLimiter } from '../../src/auth/attemptLimiter.ts';
 import type { ChangeAnnouncer, SubscriberGateway } from '../../src/domain/feed.ts';
 import { HealthService } from '../../src/services/health.ts';
+import { migrate } from './migrations.ts';
 import { sqliteD1 } from './sqliteD1.ts';
 
 export const TOKEN = 't'.repeat(32);
@@ -65,6 +66,7 @@ export async function createHarness(
   options: { health?: HealthService; failedAttempts?: number } = {},
 ): Promise<Harness> {
   const db = sqliteD1();
+  await migrate(db);
   const feed = new RecordingFeed();
   const limiter = new CountingLimiter(options.failedAttempts ?? Number.MAX_SAFE_INTEGER);
   const container = buildContainer(db, new BearerTokenVerifier([TOKEN]), limiter, {
