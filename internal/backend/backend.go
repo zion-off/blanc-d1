@@ -35,7 +35,8 @@ const (
 
 // The store methods the Worker answers. Reads of lists and items go ahead at
 // once. Writes and status reads wait until the built-in statuses are seeded,
-// so blanc never sees a store without them.
+// so blanc never sees a store without them; so does changes.subscribe, so a
+// subscription never hears them being seeded.
 var (
 	unseededReads = []string{
 		"lists.get", "lists.find_by_name", "lists.all", "lists.summaries", "items.get", "items.by_lists",
@@ -88,9 +89,9 @@ func New(log *slog.Logger, connect Connect, notifier feed.Notifier) *Backend {
 
 func (b *Backend) newRoutes() map[string]route {
 	routes := map[string]route{
-		methodSubscribe: func(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
+		methodSubscribe: afterSeed(func(ctx context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
 			return b.subscribe(ctx, conn.hub, params)
-		},
+		}),
 		methodUnsubscribe: func(_ context.Context, conn *connection, params json.RawMessage) (json.RawMessage, error) {
 			return b.unsubscribe(conn.hub, params)
 		},
