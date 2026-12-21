@@ -45,7 +45,17 @@ export type RecordedChange = {
   change: Change;
 };
 
+// LogWindow is a read of the change log: the changes after a seq, and the
+// bounds of what the log can tell. Changes up to trimmedThrough were deleted,
+// and head is the highest seq the log has reached.
+export type LogWindow = {
+  trimmedThrough: number;
+  head: number;
+  changes: RecordedChange[];
+};
+
 export interface ChangeLog {
   after(seq: number, limit: number): Promise<RecordedChange[]>;
   discardThrough(seq: number): Promise<void>;
+  read(after: number, limit: number): Promise<LogWindow>;
 }

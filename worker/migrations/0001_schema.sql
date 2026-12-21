@@ -21,6 +21,7 @@ DROP TRIGGER IF EXISTS statuses_deleted;
 DROP TRIGGER IF EXISTS write_guard_check;
 DROP VIEW IF EXISTS write_guard;
 DROP TABLE IF EXISTS changes;
+DROP TABLE IF EXISTS change_log;
 DROP TABLE IF EXISTS items;
 DROP TABLE IF EXISTS lists;
 DROP TABLE IF EXISTS statuses;
@@ -116,6 +117,14 @@ CREATE TABLE changes (
   previous_list_id INTEGER,
   record TEXT
 );
+
+-- trimmed_through is the highest seq the change feed has deleted.
+CREATE TABLE change_log (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  trimmed_through INTEGER NOT NULL
+);
+
+INSERT INTO change_log (id, trimmed_through) VALUES (1, 0);
 
 -- A record carries every field of listRecordSchema, itemRecordSchema or
 -- statusRecordSchema (src/domain), which parse it, the same fields lists.ts

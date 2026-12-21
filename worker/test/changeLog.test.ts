@@ -16,15 +16,16 @@ import {
 describe('change recording', () => {
   let h: Harness;
   let log: D1ChangeLog;
+  let start: number;
 
   beforeEach(async () => {
     h = await createHarness();
     log = new D1ChangeLog(h.db);
-    await log.discardThrough(Number.MAX_SAFE_INTEGER);
+    start = (await log.read(0, 1_000)).head;
   });
 
   async function recorded(): Promise<Change[]> {
-    return (await log.after(0, 100)).map(({ change }) => change);
+    return (await log.read(start, 1_000)).changes.map(({ change }) => change);
   }
 
   it('records list changes with the list as stored, and only the reference on delete', async () => {
@@ -58,7 +59,7 @@ describe('change recording', () => {
     const { list: from } = await h.ok('lists.create', listParams('From'));
     const { list: to } = await h.ok('lists.create', listParams('To'));
     const item = await h.item(from.id, 'Traveller');
-    await log.discardThrough(Number.MAX_SAFE_INTEGER);
+    start = (await log.read(0, 1_000)).head;
 
     const { items } = await h.ok('items.update', itemUpdate(item, { list_id: to.id }));
 
@@ -85,7 +86,7 @@ describe('change recording', () => {
         .bind(list.id, title, TIME, TIME)
         .run();
     }
-    await log.discardThrough(Number.MAX_SAFE_INTEGER);
+    start = (await log.read(0, 1_000)).head;
 
     const reply = await h.ok('items.create', {
       list_id: list.id,
@@ -125,6 +126,26 @@ describe('change recording', () => {
 });
 
 describe('D1ChangeLog', () => {
+  it('reads in commit order after a seq, honours the limit and reports the head', async () => {
+    const h = await createHarness();
+    const log = new D1ChangeLog(h.db);
+    for (const name of ['A', 'B', 'C']) await h.ok('lists.create', listParams(name));
+    const { head } = await log.read(0, 0);
+
+    const first = await log.read(head - 3, 2);
+    const rest = await log.read(first.changes[1]!.seq, 2);
+
+    assert.deepEqual(
+      first.changes.map(({ seq }) => seq),
+      [head - 2, head - 1],
+    );
+    assert.deepEqual(
+      rest.changes.map(({ seq }) => seq),
+      [head],
+    );
+    assert.deepEqual([first.head, first.trimmedThrough], [head, 0]);
+  });
+
   it('reads in commit order after a sequence number and honours the limit', async () => {
     const h = await createHarness();
     const log = new D1ChangeLog(h.db);

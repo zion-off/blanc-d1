@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { Change, ChangeLog, ChangeScope, RecordedChange } from '../src/domain/change.ts';
+import type {
+  Change,
+  ChangeLog,
+  ChangeScope,
+  LogWindow,
+  RecordedChange,
+} from '../src/domain/change.ts';
 import { EMPTY_SCOPE, inScope } from '../src/domain/change.ts';
 import {
   MAX_AUTHOR_LENGTH,
@@ -35,6 +41,14 @@ class MemoryLog implements ChangeLog {
 
   append(...changes: Change[]): void {
     for (const change of changes) this.rows.push({ seq: this.#next++, change });
+  }
+
+  get head(): number {
+    return this.#next - 1;
+  }
+
+  async read(after: number, limit: number): Promise<LogWindow> {
+    return { trimmedThrough: 0, head: this.head, changes: await this.after(after, limit) };
   }
 
   async after(seq: number, limit: number): Promise<RecordedChange[]> {
