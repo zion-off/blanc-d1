@@ -53,12 +53,13 @@ func (b Backoff) next(current time.Duration) time.Duration {
 }
 
 type Hub struct {
-	log      *slog.Logger
-	dialer   Dialer
-	notifier Notifier
-	backoff  Backoff
-	ctx      context.Context
-	stop     context.CancelFunc
+	log            *slog.Logger
+	dialer         Dialer
+	notifier       Notifier
+	backoff        Backoff
+	confirmTimeout time.Duration
+	ctx            context.Context
+	stop           context.CancelFunc
 
 	mu     sync.Mutex
 	subs   map[string]*subscription
@@ -69,13 +70,14 @@ type Hub struct {
 func NewHub(log *slog.Logger, dialer Dialer, notifier Notifier, backoff Backoff) *Hub {
 	ctx, stop := context.WithCancel(context.Background())
 	return &Hub{
-		log:      log.With("component", "feed"),
-		dialer:   dialer,
-		notifier: notifier,
-		backoff:  backoff,
-		ctx:      ctx,
-		stop:     stop,
-		subs:     map[string]*subscription{},
+		log:            log.With("component", "feed"),
+		dialer:         dialer,
+		notifier:       notifier,
+		backoff:        backoff,
+		confirmTimeout: confirmTimeout,
+		ctx:            ctx,
+		stop:           stop,
+		subs:           map[string]*subscription{},
 	}
 }
 
