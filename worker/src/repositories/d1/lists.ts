@@ -1,5 +1,6 @@
-import { alreadyExists } from '../../domain/errors.ts';
+import { alreadyExists, conflict, notFound } from '../../domain/errors.ts';
 import { foldCase } from '../../domain/fold.ts';
+import { sameInstant } from '../../domain/instant.ts';
 import { z } from 'zod';
 import {
   listRecordSchema,
@@ -11,12 +12,13 @@ import {
 } from '../../domain/list.ts';
 import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
 import { isUniqueViolation } from './constraints.ts';
-import { updateIfUnchanged } from './guard.ts';
-import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
+import { execute, queryAll, queryExisting, queryFirst, queryOne, requireChange } from './query.ts';
 
 const flag = z.number().transform((value) => value !== 0);
 
 const listRow = listRecordSchema.extend({ archived: flag, ...authorshipRow });
+
+const storedRow = z.object({ updated_at: z.string() });
 
 const listSummaryRow = listRow.extend({
   open: z.number(),
@@ -96,26 +98,27 @@ export class D1ListRepository implements ListRepository {
     return queryAll(this.#db.prepare(SUMMARIES), listSummaryRow);
   }
 
-  async update(list: ListUpdate, expectedUpdatedAt: string): Promise<void> {
-    const attempt = (expected: string) =>
-      this.#db
-        .prepare(
-          `UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?, updated_at = ?,
-           updated_by = ?, meta = ? WHERE id = ? AND updated_at = ?`,
-        )
-        .bind(
-          list.name,
-          foldCase(list.name),
-          list.assignee,
-          list.archived ? 1 : 0,
-          list.updated_at,
-          list.updated_by,
-          serializeMeta(list.meta),
-          list.id,
-          expected,
-        );
+  // update writes list unless it changed since the caller read it. The
+  // caller may write that instant with other digits than the stored value,
+  // so a refused attempt compares the two as instants and tries once more
+  // with the stored value.
+  async update(list: ListUpdate, expectedUpdatedAt: string): Promise<List> {
     try {
-      await updateIfUnchanged(this.#db, 'list', list.id, expectedUpdatedAt, attempt);
+      const first = await this.#updateIf(list, expectedUpdatedAt);
+      if (first !== null) return first;
+      const stored = await queryFirst(
+        this.#db.prepare('SELECT updated_at FROM lists WHERE id = ?').bind(list.id),
+        storedRow,
+      );
+      if (stored === null) throw notFound('list', list.id);
+      const second = sameInstant(stored.updated_at, expectedUpdatedAt)
+        ? await this.#updateIf(list, stored.updated_at)
+        : null;
+      if (second === null) {
+        console.warn('stale write refused', { entity: 'list', id: list.id });
+        throw conflict('list', list.id);
+      }
+      return second;
     } catch (error) {
       if (isUniqueViolation(error)) throw alreadyExists('list', list.name);
       throw error;
@@ -125,5 +128,27 @@ export class D1ListRepository implements ListRepository {
   async delete(id: number): Promise<void> {
     const changes = await execute(this.#db.prepare('DELETE FROM lists WHERE id = ?').bind(id));
     requireChange(changes, 'list', id);
+  }
+
+  // updateIf writes list if its stored updated_at is expected, and answers
+  // null otherwise.
+  #updateIf(list: ListUpdate, expected: string): Promise<List | null> {
+    const statement = this.#db
+      .prepare(
+        `UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?, updated_at = ?,
+         updated_by = ?, meta = ? WHERE id = ? AND updated_at = ? RETURNING ${COLUMNS}`,
+      )
+      .bind(
+        list.name,
+        foldCase(list.name),
+        list.assignee,
+        list.archived ? 1 : 0,
+        list.updated_at,
+        list.updated_by,
+        serializeMeta(list.meta),
+        list.id,
+        expected,
+      );
+    return queryFirst(statement, listRow);
   }
 }

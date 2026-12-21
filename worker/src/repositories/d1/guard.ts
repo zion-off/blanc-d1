@@ -5,7 +5,7 @@ import { execute, queryFirst } from './query.ts';
 
 const storedRow = z.object({ updated_at: z.string() });
 
-const TABLES = { list: 'lists', item: 'items' } as const;
+const TABLES = { item: 'items' } as const;
 
 export async function updateIfUnchanged(
   db: D1Database,

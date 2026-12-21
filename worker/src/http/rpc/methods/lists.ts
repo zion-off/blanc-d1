@@ -15,8 +15,8 @@ export const listMethods = [
   })),
   read('lists.all', z.object({}), async (lists) => ({ lists: await lists.all() })),
   read('lists.summaries', z.object({}), async (lists) => ({ lists: await lists.summaries() })),
-  write('lists.update', guardedListUpdateSchema, async (lists, { list, expected_updated_at }) =>
-    lists.update(list, expected_updated_at),
-  ),
+  write('lists.update', guardedListUpdateSchema, async (lists, { list, expected_updated_at }) => ({
+    list: await lists.update(list, expected_updated_at),
+  })),
   write('lists.delete', byId, async (lists, { id }) => lists.delete(id)),
 ];
