@@ -124,7 +124,7 @@ func newFixture() *fixture {
 	return f
 }
 
-const initParams = `{"protocol_version":1,"options":{"url":"https://worker.example","token":"` + secret + `"},"builtin_statuses":[{"key":"todo"}]}`
+const initParams = `{"protocol_version":2,"options":{"url":"https://worker.example","token":"` + secret + `"},"builtin_statuses":[{"key":"todo"}]}`
 
 func (f *fixture) initialize(t *testing.T) {
 	t.Helper()
@@ -158,7 +158,7 @@ func TestInitializeConnectsSeedsTheBuiltinStatusesAndReportsTheChangeFeed(t *tes
 	if err := json.Unmarshal(result, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.ProtocolVersion != 1 || reply.Name != "d1" || !reply.Capabilities["changes"] {
+	if reply.ProtocolVersion != 2 || reply.Name != "d1" || !reply.Capabilities["changes"] {
 		t.Errorf("reply = %+v", reply)
 	}
 	if f.url != "https://worker.example" || f.token != secret {
@@ -173,9 +173,10 @@ func TestInitializeConnectsSeedsTheBuiltinStatusesAndReportsTheChangeFeed(t *tes
 func TestInitializeRefusesAnotherProtocolVersion(t *testing.T) {
 	f := newFixture()
 
-	_, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(`{"protocol_version":2,"options":{}}`))
+	_, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(`{"protocol_version":1,"options":{}}`))
 
-	if got := rpcError(t, err); got.Code != jsonrpc.CodeInvalidParams || !strings.Contains(got.Message, "version 2") {
+	got := rpcError(t, err)
+	if got.Code != jsonrpc.CodeDomain || got.Kind != "invalid" || got.Message != "protocol version 1 is not supported; this store speaks version 2" {
 		t.Errorf("err = %+v", got)
 	}
 }
@@ -183,7 +184,7 @@ func TestInitializeRefusesAnotherProtocolVersion(t *testing.T) {
 func TestInitializeReportsAnUnusableOption(t *testing.T) {
 	f := newFixture()
 
-	_, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(`{"protocol_version":1,"options":{}}`))
+	_, err := f.backend.Handle(context.Background(), "initialize", json.RawMessage(`{"protocol_version":2,"options":{}}`))
 
 	if got := rpcError(t, err); got.Code != jsonrpc.CodeInvalidParams || !strings.Contains(got.Message, "store.d1.url") {
 		t.Errorf("err = %+v", got)
@@ -233,7 +234,7 @@ func TestMethodsBeforeInitializeAreRefused(t *testing.T) {
 func TestEveryStoreMethodIsForwardedWithItsParametersAndResultUntouched(t *testing.T) {
 	methods := []string{
 		"lists.create", "lists.get", "lists.find_by_name", "lists.all", "lists.summaries", "lists.update", "lists.delete",
-		"items.create", "items.get", "items.by_list", "items.update", "items.delete",
+		"items.get", "items.by_lists", "items.create", "items.update", "items.delete",
 		"statuses.create", "statuses.get", "statuses.all", "statuses.delete",
 	}
 	f := newFixture()
@@ -262,15 +263,15 @@ func TestAuthorshipAndMetadataTravelBothWaysByteForByte(t *testing.T) {
 	const fields = `"created_by":"alice","updated_by":"bob","meta":{"zeta":"1","alpha":"ünï \"q\"","empty":""}`
 	cases := map[string]string{
 		"lists.create": `{"list":{"id":0,"name":"Work",` + fields + `}}`,
-		"items.create": `{"item":{"id":0,"list_id":1,"title":"write",` + fields + `}}`,
+		"items.create": `{"list_id":1,"items":[{"title":"write",` + fields + `}]}`,
 		"lists.update": `{"list":{"id":1,"name":"Work","updated_by":"bob","meta":{"k":"v"}},"expected_updated_at":"2026-01-02T03:04:05Z"}`,
-		"items.update": `{"item":{"id":1,"list_id":1,"updated_by":"bob","meta":{}},"expected_updated_at":"2026-01-02T03:04:05Z"}`,
+		"items.update": `{"updates":[{"id":1,"updated_by":"bob","meta":{},"expected_updated_at":"2026-01-02T03:04:05Z"}]}`,
 	}
 	for method, params := range cases {
 		f := newFixture()
 		f.initialize(t)
 		f.remote.calls = nil
-		f.remote.result = `{"item":{"id":1,` + fields + `}}`
+		f.remote.result = `{"items":[{"id":1,` + fields + `}],"respaced":[]}`
 
 		result, err := f.backend.Handle(context.Background(), method, json.RawMessage(params))
 
@@ -293,6 +294,20 @@ func TestUnknownMethodsAndInternalOnesAreNotFound(t *testing.T) {
 		if got := rpcError(t, err); got.Code != jsonrpc.CodeMethodNotFound {
 			t.Errorf("%q: err = %+v", method, got)
 		}
+	}
+}
+
+func TestAFailedEntryOfABatchIsNamedInTheError(t *testing.T) {
+	f := newFixture()
+	f.initialize(t)
+	f.remote.err = &worker.Error{Kind: "conflict", Message: "item 12 changed", Entry: &worker.Entry{Index: 0, ID: 12}}
+	f.remote.failOn = "items.update"
+
+	_, err := f.backend.Handle(context.Background(), "items.update", json.RawMessage(`{"updates":[]}`))
+
+	got := rpcError(t, err)
+	if got.Kind != "conflict" || got.Entry == nil || *got.Entry != (jsonrpc.Entry{Index: 0, ID: 12}) {
+		t.Errorf("err = %+v", got)
 	}
 }
 
