@@ -43,8 +43,9 @@ const position = (seq: number): string => JSON.stringify({ seq });
 // SocketSubscriber is a subscriber on a WebSocket of the change feed. It
 // sends one message per change, {"seq": N, "change": {...}}, a position
 // {"seq": N} when it starts from the present or skipped changes outside its
-// scope, and {"seq": N, "resync": true} when it missed changes it can no
-// longer hear.
+// scope, {"seq": N, "watched": true} when a scope it was sent took effect,
+// and {"seq": N, "resync": true} when it missed changes it can no longer
+// hear.
 export class SocketSubscriber implements Subscriber {
   readonly #socket: Socket;
 
@@ -84,9 +85,12 @@ export class SocketSubscriber implements Subscriber {
     return this.#state().scope;
   }
 
+  // watch replaces the scope and confirms it, so the client knows that every
+  // change after the confirmation is chosen by the new scope.
   watch(scope: ChangeScope): void {
     const state = this.#state();
     this.#save({ ...state, scope, phase: state.phase === 'waiting' ? 'catching_up' : state.phase });
+    this.#send(JSON.stringify({ seq: state.cursor, watched: true }));
   }
 
   // deliver sends the changes after the cursor that the scope passes. When

@@ -229,6 +229,15 @@ describe('SocketSubscriber', () => {
     assert.equal(sub.phase, 'catching_up');
   });
 
+  it('confirms each scope once it applies to every change relayed after it', () => {
+    const { socket, sub } = subscriber(3);
+
+    sub.watch({ all_lists: false, list_ids: [1] });
+    sub.deliver(encode([{ seq: 4, change: item(2) }]));
+
+    assert.deepEqual(socket.sent, [{ seq: 3, watched: true }, { seq: 4 }]);
+  });
+
   it('sends each change after its cursor that its scope passes, and moves the cursor past all', () => {
     const { socket, sub } = subscriber(1, { scope: { all_lists: false, list_ids: [1] } });
     const log = [
