@@ -21,7 +21,7 @@ export async function catchUp(
     },
     lost: (window) => subscriber.resync(window.head),
     pass: (changes) => subscriber.deliver(changes),
-    more: (full) => subscriber.phase === 'catching_up' && (full || subscriber.cursor < delivered()),
+    active: () => subscriber.phase === 'catching_up',
   });
   if (subscriber.phase === 'catching_up') subscriber.goLive();
 }
