@@ -202,24 +202,21 @@ export class D1ListRepository implements ListRepository {
   // null otherwise. Archiving sets archived_at to the update's updated_at
   // and unarchiving clears it; the update is activity in the list.
   async #updateIf(list: ListUpdate, expected: string): Promise<Written<List> | null> {
-    const updatedAt = sortableInstant(list.updated_at);
     const statement = this.#db
       .prepare(
-        `UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?,
-         archived_at = CASE WHEN ? THEN COALESCE(archived_at, ?) END, auto_archive = ?,
-         auto_delete = ?, activity_at = MAX(activity_at, ?), updated_at = ?, updated_by = ?,
-         meta = ? WHERE id = ? AND updated_at = ? RETURNING ${COLUMNS}`,
+        `UPDATE lists SET name = ?1, name_fold = ?2, assignee = ?3, archived = ?4,
+         archived_at = CASE WHEN ?4 THEN COALESCE(archived_at, ?5) END, auto_archive = ?6,
+         auto_delete = ?7, activity_at = MAX(activity_at, ?5), updated_at = ?8, updated_by = ?9,
+         meta = ?10 WHERE id = ?11 AND updated_at = ?12 RETURNING ${COLUMNS}`,
       )
       .bind(
         list.name,
         foldCase(list.name),
         list.assignee,
         list.archived ? 1 : 0,
-        list.archived ? 1 : 0,
-        updatedAt,
+        sortableInstant(list.updated_at),
         list.auto_archive ? 1 : 0,
         list.auto_delete ? 1 : 0,
-        updatedAt,
         list.updated_at,
         list.updated_by,
         serializeMeta(list.meta),
