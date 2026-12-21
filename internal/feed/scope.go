@@ -34,3 +34,19 @@ func (s Scope) forWorker() (sent Scope, widened bool) {
 	}
 	return Scope{AllLists: true, ListIDs: []int64{}}, !s.AllLists
 }
+
+// covers tells whether every item change that scope passes also passes s.
+func (s Scope) covers(scope Scope) bool {
+	if s.AllLists {
+		return true
+	}
+	if scope.AllLists {
+		return false
+	}
+	for _, id := range scope.ListIDs {
+		if !slices.Contains(s.ListIDs, id) {
+			return false
+		}
+	}
+	return true
+}
