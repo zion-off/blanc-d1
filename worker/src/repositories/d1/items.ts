@@ -12,7 +12,7 @@ import { AUTHORSHIP_COLUMNS, serializeMeta } from './authorship.ts';
 import { isForeignKeyViolation } from './constraints.ts';
 import { updateIfUnchanged } from './guard.ts';
 import { itemColumns, itemRow } from './itemRows.ts';
-import { queryAll, queryExisting, rowsOf } from './query.ts';
+import { jsonParam, queryAll, rowsOf } from './query.ts';
 import { commit } from './write.ts';
 
 function missingReference(item: Pick<Item, 'list_id' | 'status'>) {
@@ -54,13 +54,16 @@ export class D1ItemRepository implements ItemRepository {
     }
   }
 
-  get(id: number): Promise<Item> {
-    return queryExisting(
-      this.#db.prepare(`SELECT ${itemColumns()} FROM items WHERE id = ?`).bind(id),
+  async get(ids: readonly number[]): Promise<Item[]> {
+    const wanted = [...new Set(ids)];
+    const rows = await queryAll(
+      this.#db
+        .prepare(`SELECT ${itemColumns()} FROM items WHERE id IN (SELECT value FROM json_each(?))`)
+        .bind(jsonParam(wanted)),
       itemRow,
-      'item',
-      id,
     );
+    const byId = new Map(rows.map((item) => [item.id, item]));
+    return wanted.flatMap((id) => byId.get(id) ?? []);
   }
 
   async byList(listId: number, filter: ItemFilter): Promise<Item[]> {

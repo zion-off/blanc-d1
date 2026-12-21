@@ -15,7 +15,7 @@ describe('relations between lists, items and statuses', () => {
 
     await h.ok('lists.delete', { id: list.id });
 
-    assert.equal((await h.call('items.get', { id: item.id })).status, 404);
+    assert.deepEqual((await h.ok('items.get', { ids: [item.id] })).items, []);
   });
 
   it('summarises every list, including empty and archived ones, by status category', async () => {
