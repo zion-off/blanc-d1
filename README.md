@@ -52,7 +52,7 @@ A migration is named `0002_description.sql`: four digits, an underscore, then le
 
 ## Change feed
 
-`GET /v1/changes` with `Upgrade: websocket` and the bearer token opens a feed. The client sends its scope as a JSON text message, `{"all_lists": false, "list_ids": [1, 2]}`, whenever it changes (at most 100 list ids). Changes to lists and statuses always arrive, and changes to items arrive only for the lists in the scope, or for every list when `all_lists` is true. A scope the Worker cannot read closes the connection.
+`GET /v1/changes` with `Upgrade: websocket` and the bearer token opens a feed. The client sends its scope as a JSON text message, `{"all_lists": false, "list_ids": [1, 2]}`, whenever it changes (at most 100 list ids). Changes to lists and statuses always arrive, and changes to items arrive only for the lists in the scope, or for every list when `all_lists` is true. Until it sends its first scope, a new connection hears the changes to every list, and a connection that resumes with `?after=SEQ` hears nothing. The Worker confirms each scope it applies with `{"seq": 14, "watched": true}`: the scope decides every change after that `seq`. A scope the Worker cannot read closes the connection.
 
 The Worker sends one text message per change, `{"seq": 12, "change": {...}}`, where `change` is the store protocol's change: `entity`, `op`, `list_id`, `ref`, the record as stored for a create or an update, and `previous_list_id` for an item moved to another list. A new connection first gets `{"seq": 11}`, the position it starts from, and hears the changes committed after it. A connection that watches some lists also gets `{"seq": N}` when the last changes it skipped were outside its scope, so after a drop it resumes from there.
 
