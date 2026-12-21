@@ -39,11 +39,12 @@ const (
 var (
 	unseededReads = []string{
 		"lists.get", "lists.find_by_name", "lists.all", "lists.summaries", "items.get", "items.by_lists",
+		"retention.get",
 	}
 	seededReads  = []string{"statuses.get", methodAllStatuses}
 	seededWrites = []string{
-		"lists.create", "lists.update", "lists.delete", "items.create", "items.update", "items.delete",
-		"statuses.create", "statuses.delete",
+		"lists.create", "lists.update", "lists.delete", "lists.sweep", "items.create", "items.update", "items.delete",
+		"statuses.create", "statuses.delete", "retention.set",
 	}
 )
 
