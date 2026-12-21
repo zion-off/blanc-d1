@@ -101,7 +101,7 @@ pnpm format:check
 pnpm build          # writes dist/index.js, the file Terraform uploads
 ```
 
-To run the Worker locally against a local D1, copy `.dev.vars.example` to `.dev.vars`, set `TOKEN` to a random string of at least 32 characters, and run `pnpm dev`. Then:
+To run the Worker locally against a local D1, copy `.dev.vars.example` to `.dev.vars`, set `TOKEN` to a random string of at least 32 characters, create the tables with `pnpm exec wrangler d1 migrations apply DB --local`, and run `pnpm dev`. Then:
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/v1/health

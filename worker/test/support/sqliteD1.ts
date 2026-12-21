@@ -46,5 +46,10 @@ export function sqliteD1(): D1Database {
     return run;
   };
 
-  return { prepare, batch } as unknown as D1Database;
+  const exec = async (sql: string) => {
+    db.exec(sql);
+    return { count: 0, duration: 0 };
+  };
+
+  return { prepare, batch, exec } as unknown as D1Database;
 }
