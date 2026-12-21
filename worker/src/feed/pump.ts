@@ -8,6 +8,11 @@ export const BATCH_SIZE = 500;
 // to the live subscribers.
 export type RelayPosition = { known: number; delivered: number };
 
+export interface PositionStore {
+  load(): RelayPosition;
+  save(position: RelayPosition): void;
+}
+
 export interface Audience {
   live(): Subscriber[];
 }
@@ -17,13 +22,16 @@ export interface Audience {
 export class ChangePump {
   readonly #log: ChangeLog;
   readonly #audience: Audience;
-  readonly #position: RelayPosition = { known: 0, delivered: 0 };
+  readonly #store: PositionStore;
+  readonly #position: RelayPosition;
   #running: Promise<void> | null = null;
   #again = false;
 
-  constructor(log: ChangeLog, audience: Audience) {
+  constructor(log: ChangeLog, audience: Audience, store: PositionStore) {
     this.#log = log;
     this.#audience = audience;
+    this.#store = store;
+    this.#position = store.load();
   }
 
   get known(): number {
@@ -40,8 +48,10 @@ export class ChangePump {
     this.#position.known = Math.max(this.#position.known, seq);
     if (this.#audience.live().length === 0) {
       this.#position.delivered = this.#position.known;
+      this.#store.save(this.#position);
       return Promise.resolve();
     }
+    this.#store.save(this.#position);
     const relayed = seq === this.#position.delivered && seq === this.#position.known;
     if (relayed && this.#running === null) return Promise.resolve();
     return this.drain();
@@ -81,5 +91,6 @@ export class ChangePump {
   #advance(seq: number): void {
     this.#position.delivered = seq;
     this.#position.known = Math.max(this.#position.known, seq);
+    this.#store.save(this.#position);
   }
 }

@@ -15,7 +15,7 @@ import {
   MAX_META_VALUE_LENGTH,
 } from '../src/domain/authorship.ts';
 import { MAX_NAME_LENGTH, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from '../src/domain/fields.ts';
-import { BATCH_SIZE, ChangePump } from '../src/feed/pump.ts';
+import { BATCH_SIZE, ChangePump, type RelayPosition } from '../src/feed/pump.ts';
 import { encode, SocketSubscriber, type Socket } from '../src/feed/subscriber.ts';
 
 const item = (list_id: number, previous_list_id?: number): Change => ({
@@ -224,22 +224,28 @@ describe('SocketSubscriber', () => {
 });
 
 describe('ChangePump', () => {
-  function pumpOver(log: MemoryLog, subscribers: SocketSubscriber[]) {
-    const pump = new ChangePump(log, {
-      live: () => subscribers.filter((sub) => sub.phase === 'live'),
-    });
-    return { pump };
+  function pumpOver(log: MemoryLog, subscribers: SocketSubscriber[], position?: RelayPosition) {
+    const saved: RelayPosition[] = [];
+    const pump = new ChangePump(
+      log,
+      { live: () => subscribers.filter((sub) => sub.phase === 'live') },
+      {
+        load: () => position ?? { known: 0, delivered: 0 },
+        save: (value) => saved.push({ ...value }),
+      },
+    );
+    return { pump, saved };
   }
 
   it('reads nothing when nobody is subscribed and remembers how far the log got', async () => {
     const log = new MemoryLog();
-    const { pump } = pumpOver(log, []);
+    const { pump, saved } = pumpOver(log, []);
     log.append(list(1), item(1));
 
     await pump.announce(2);
 
     assert.equal(log.reads, 0);
-    assert.deepEqual([pump.known, pump.delivered], [2, 2]);
+    assert.deepEqual(saved.at(-1), { known: 2, delivered: 2 });
   });
 
   it('relays recorded changes once to every live subscriber', async () => {
