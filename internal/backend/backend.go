@@ -30,12 +30,21 @@ const (
 	methodWatch       = "changes.watch"
 )
 
-var forwarded = map[string]struct{}{
-	"lists.create": {}, "lists.get": {}, "lists.find_by_name": {}, "lists.all": {},
-	"lists.summaries": {}, "lists.update": {}, "lists.delete": {},
-	"items.get": {}, "items.by_lists": {},
-	"items.create": {}, "items.update": {}, "items.delete": {},
-	"statuses.create": {}, "statuses.get": {}, "statuses.all": {}, "statuses.delete": {},
+type access int
+
+const (
+	read access = iota
+	write
+)
+
+// forwarded are the store methods the Worker answers. Writes wait for the
+// built-in statuses to be seeded.
+var forwarded = map[string]access{
+	"lists.create": write, "lists.get": read, "lists.find_by_name": read, "lists.all": read,
+	"lists.summaries": read, "lists.update": write, "lists.delete": write,
+	"items.get": read, "items.by_lists": read,
+	"items.create": write, "items.update": write, "items.delete": write,
+	"statuses.create": write, "statuses.get": read, "statuses.all": read, "statuses.delete": write,
 }
 
 type Remote interface {
@@ -49,6 +58,7 @@ type Connect func(url, token string) (Remote, error)
 type connection struct {
 	remote Remote
 	hub    *feed.Hub
+	seeder *seeder
 }
 
 type Backend struct {
@@ -56,13 +66,17 @@ type Backend struct {
 	connect  Connect
 	notifier feed.Notifier
 	conn     atomic.Pointer[connection]
+	ctx      context.Context
+	stop     context.CancelFunc
 }
 
 func New(log *slog.Logger, connect Connect, notifier feed.Notifier) *Backend {
-	return &Backend{log: log, connect: connect, notifier: notifier}
+	ctx, stop := context.WithCancel(context.Background())
+	return &Backend{log: log, connect: connect, notifier: notifier, ctx: ctx, stop: stop}
 }
 
 func (b *Backend) Close() {
+	b.stop()
 	if conn := b.conn.Load(); conn != nil {
 		conn.hub.Close()
 	}
@@ -76,7 +90,7 @@ func (b *Backend) Handle(ctx context.Context, method string, params json.RawMess
 		b.Close()
 		return nil, nil
 	}
-	_, isForwarded := forwarded[method]
+	kind, isForwarded := forwarded[method]
 	if !isForwarded && method != methodSubscribe && method != methodUnsubscribe {
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: fmt.Sprintf("method not found: %s", method)}
 	}
@@ -89,6 +103,11 @@ func (b *Backend) Handle(ctx context.Context, method string, params json.RawMess
 		return b.subscribe(ctx, conn.hub, params)
 	case methodUnsubscribe:
 		return b.unsubscribe(conn.hub, params)
+	}
+	if kind == write {
+		if err := conn.seeder.wait(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return b.forward(ctx, conn.remote, method, params)
 }
@@ -115,14 +134,23 @@ func (b *Backend) initialize(ctx context.Context, raw json.RawMessage) (json.Raw
 		b.log.Warn("invalid store options", "error", err)
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
 	}
-	if err := b.seed(ctx, remote, params.BuiltinStatuses); err != nil {
+	seed, err := seedParams(params.BuiltinStatuses)
+	if err != nil {
 		return nil, err
 	}
-	hub := feed.NewHub(b.log, remote, b.notifier, feed.DefaultBackoff)
-	if !b.conn.CompareAndSwap(nil, &connection{remote: remote, hub: hub}) {
-		hub.Close()
+	conn := &connection{
+		remote: remote,
+		hub:    feed.NewHub(b.log, remote, b.notifier, feed.DefaultBackoff),
+		seeder: newSeeder(b.ctx, func(ctx context.Context) error {
+			_, err := b.forward(ctx, remote, methodSeed, seed)
+			return err
+		}),
+	}
+	if !b.conn.CompareAndSwap(nil, conn) {
+		conn.hub.Close()
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "initialize was already called"}
 	}
+	conn.seeder.start()
 	b.log.Info("connected to the Worker", "host", remote.Host())
 	return json.Marshal(map[string]any{
 		"protocol_version": ProtocolVersion,
@@ -131,16 +159,17 @@ func (b *Backend) initialize(ctx context.Context, raw json.RawMessage) (json.Raw
 	})
 }
 
-func (b *Backend) seed(ctx context.Context, remote Remote, statuses json.RawMessage) error {
-	if len(statuses) == 0 {
+// seedParams are the parameters of statuses.seed: the built-in statuses the
+// host sent, which are the only ones the store knows.
+func seedParams(statuses json.RawMessage) (json.RawMessage, error) {
+	if len(statuses) == 0 || string(statuses) == "null" {
 		statuses = json.RawMessage("[]")
 	}
 	body, err := json.Marshal(map[string]json.RawMessage{"statuses": statuses})
 	if err != nil {
-		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid builtin_statuses: " + err.Error()}
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid builtin_statuses: " + err.Error()}
 	}
-	_, err = b.forward(ctx, remote, methodSeed, body)
-	return err
+	return body, nil
 }
 
 func (b *Backend) forward(ctx context.Context, remote Remote, method string, params json.RawMessage) (json.RawMessage, error) {
