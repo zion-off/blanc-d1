@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authorshipShape } from './authorship.ts';
+import { authorSchema, authorshipShape } from './authorship.ts';
 import { id, MAX_NAME_LENGTH, timestamp } from './fields.ts';
 import { trimmedInstant } from './instant.ts';
 import type { Written } from './written.ts';
@@ -52,6 +52,20 @@ export const guardedListUpdateSchema = z.object({
 
 export type ListSummary = List & { open: number; active: number; closed: number };
 
+// sweepSchema is a sweep: archive the idle lists and delete the lists
+// archived for long enough, as of now, in the name of by. A cut-off that is
+// missing (or null) turns its rule off.
+export const sweepSchema = z.object({
+  now: timestamp,
+  by: authorSchema,
+  archive_idle_before: timestamp.nullish(),
+  delete_archived_before: timestamp.nullish(),
+});
+export type Sweep = z.output<typeof sweepSchema>;
+
+// Swept names the lists a sweep archived and deleted, each ordered by id.
+export type Swept = { archived: number[]; deleted: number[] };
+
 export interface ListRepository {
   create(list: NewList): Promise<Written<List>>;
   get(id: number): Promise<List>;
@@ -60,4 +74,5 @@ export interface ListRepository {
   summaries(): Promise<ListSummary[]>;
   update(list: ListUpdate, expectedUpdatedAt: string): Promise<Written<List>>;
   delete(id: number): Promise<Written<null>>;
+  sweep(sweep: Sweep): Promise<Written<Swept>>;
 }

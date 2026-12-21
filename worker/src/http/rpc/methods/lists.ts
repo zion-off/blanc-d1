@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { guardedListUpdateSchema, listSchema, newListSchema } from '../../../domain/list.ts';
+import {
+  guardedListUpdateSchema,
+  listSchema,
+  newListSchema,
+  sweepSchema,
+} from '../../../domain/list.ts';
 import { keyed, methodsOf } from '../method.ts';
 
 const { read, write } = methodsOf('lists');
@@ -19,4 +24,5 @@ export const listMethods = [
     keyed('list', await lists.update(list, expected_updated_at)),
   ),
   write('lists.delete', byId, (lists, { id }) => lists.delete(id)),
+  write('lists.sweep', sweepSchema, (lists, sweep) => lists.sweep(sweep)),
 ];
