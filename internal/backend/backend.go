@@ -135,6 +135,11 @@ func (b *Backend) allStatuses(ctx context.Context, conn *connection, params json
 	return b.forward(ctx, conn.remote, methodAllStatuses, params)
 }
 
+// Server serves the backend over JSON-RPC until shutdown.
+func (b *Backend) Server() jsonrpc.Server {
+	return jsonrpc.Server{Handler: b, Notifications: b, Log: b.log, StopAfter: methodShutdown}
+}
+
 func (b *Backend) Close() {
 	b.stop()
 	if conn := b.conn.Load(); conn != nil {

@@ -122,7 +122,7 @@ func serve(t *testing.T, worker *modelWorker) *host {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	out := jsonrpc.NewWriter(outW)
 	store := backend.New(log, func(string, string) (backend.Remote, error) { return worker, nil }, out)
-	server := jsonrpc.Server{Handler: store, Notifications: store, Log: log, StopAfter: "shutdown"}
+	server := store.Server()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
