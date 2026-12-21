@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import type { Change, ChangeLog, LogWindow } from '../../domain/change.ts';
 import { itemRecordSchema } from '../../domain/item.ts';
-import { listRecordSchema } from '../../domain/list.ts';
 import { statusRecordSchema } from '../../domain/status.ts';
+import { storedListSchema } from './listRecord.ts';
 import { rowsOf } from './query.ts';
 
 // RECORDS reads the record a change carries, which the triggers in the
 // migrations write as JSON.
-const RECORDS = { list: listRecordSchema, item: itemRecordSchema, status: statusRecordSchema };
+const RECORDS = { list: storedListSchema, item: itemRecordSchema, status: statusRecordSchema };
 
 const boundsRow = z.object({ trimmed_through: z.number(), head: z.number() });
 
