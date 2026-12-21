@@ -126,9 +126,15 @@ describe('change recording', () => {
 });
 
 describe('D1ChangeLog', () => {
+  let h: Harness;
+  let log: D1ChangeLog;
+
+  beforeEach(async () => {
+    h = await createHarness();
+    log = new D1ChangeLog(h.db);
+  });
+
   it('reads in commit order after a seq, honours the limit and reports the head', async () => {
-    const h = await createHarness();
-    const log = new D1ChangeLog(h.db);
     for (const name of ['A', 'B', 'C']) await h.ok('lists.create', listParams(name));
     const { head } = await log.read(0, 0);
 
@@ -144,35 +150,5 @@ describe('D1ChangeLog', () => {
       [head],
     );
     assert.deepEqual([first.head, first.trimmedThrough], [head, 0]);
-  });
-
-  it('reads in commit order after a sequence number and honours the limit', async () => {
-    const h = await createHarness();
-    const log = new D1ChangeLog(h.db);
-    await log.discardThrough(Number.MAX_SAFE_INTEGER);
-    for (const name of ['A', 'B', 'C']) await h.ok('lists.create', listParams(name));
-
-    const first = await log.after(0, 2);
-    const rest = await log.after(first[1]!.seq, 2);
-
-    assert.equal(first.length, 2);
-    assert.equal(rest.length, 1);
-    assert.ok(first[0]!.seq < first[1]!.seq && first[1]!.seq < rest[0]!.seq);
-  });
-
-  it('discards what was delivered and keeps what was not', async () => {
-    const h = await createHarness();
-    const log = new D1ChangeLog(h.db);
-    await log.discardThrough(Number.MAX_SAFE_INTEGER);
-    await h.ok('lists.create', listParams('A'));
-    await h.ok('lists.create', listParams('B'));
-    const [first, second] = await log.after(0, 10);
-
-    await log.discardThrough(first!.seq);
-
-    assert.deepEqual(
-      (await log.after(0, 10)).map(({ seq }) => seq),
-      [second!.seq],
-    );
   });
 });

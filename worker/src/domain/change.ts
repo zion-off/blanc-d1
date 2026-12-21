@@ -55,7 +55,5 @@ export type LogWindow = {
 };
 
 export interface ChangeLog {
-  after(seq: number, limit: number): Promise<RecordedChange[]>;
-  discardThrough(seq: number): Promise<void>;
   read(after: number, limit: number): Promise<LogWindow>;
 }

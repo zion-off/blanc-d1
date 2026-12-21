@@ -46,11 +46,6 @@ export async function queryOne<S extends z.ZodType>(
   return row;
 }
 
-export async function execute(statement: D1PreparedStatement): Promise<number> {
-  const result = await statement.run();
-  return result.meta.changes;
-}
-
 export async function queryExisting<S extends z.ZodType>(
   statement: D1PreparedStatement,
   schema: S,

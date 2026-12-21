@@ -46,22 +46,19 @@ class MemoryLog implements ChangeLog {
     return this.#next - 1;
   }
 
+  // read sees the log as it is when issued and answers a moment later.
   async read(after: number, limit: number): Promise<LogWindow> {
-    return { trimmedThrough: 0, head: this.head, changes: await this.after(after, limit) };
-  }
-
-  async after(seq: number, limit: number): Promise<RecordedChange[]> {
     this.reads++;
+    const window = {
+      trimmedThrough: 0,
+      head: this.head,
+      changes: this.rows.filter((row) => row.seq > after).slice(0, limit),
+    };
+    const fail = this.failNextRead;
+    this.failNextRead = false;
     await Promise.resolve();
-    if (this.failNextRead) {
-      this.failNextRead = false;
-      throw new Error('database unavailable');
-    }
-    return this.rows.filter((row) => row.seq > seq).slice(0, limit);
-  }
-
-  async discardThrough(seq: number): Promise<void> {
-    this.rows = this.rows.filter((row) => row.seq > seq);
+    if (fail) throw new Error('database unavailable');
+    return window;
   }
 }
 
