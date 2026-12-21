@@ -9,6 +9,7 @@ import {
   listUpdate,
   newItem,
   TIME,
+  updateEntry,
 } from './support/harness.ts';
 
 type Row = { id: number; title: string };
@@ -311,48 +312,103 @@ describe('items', () => {
   });
 
   describe('items.update', () => {
-    it('replaces the stored fields, keeps created_at and reports unknown ids and statuses', async () => {
+    it('replaces the stored fields, keeps created_at and the rank, and returns the stored items', async () => {
       const item = await h.item(listId, 'write');
       const updatedAt = '2026-02-03T04:05:06.654321Z';
 
-      await h.ok(
+      const reply = await h.ok(
         'items.update',
         itemUpdate(item, {
           title: 'rewrite',
           notes: 'n',
           status: 'done',
           assignee: 'sam',
-          rank: 'b0',
           created_at: '1999-01-01T00:00:00Z',
           updated_at: updatedAt,
         }),
       );
 
-      assert.deepEqual(await h.stored(item.id), {
+      const expected = {
         ...item,
         title: 'rewrite',
         notes: 'n',
         status: 'done',
         assignee: 'sam',
-        rank: 'b0',
         updated_at: updatedAt,
-      });
-      const current = await h.stored(item.id);
-      assert.equal((await h.call('items.update', itemUpdate(current, { id: 99 }))).status, 404);
-      const badStatus = await h.call('items.update', itemUpdate(current, { status: 'nope' }));
-      assert.equal(badStatus.body.error.kind, 'invalid');
+      };
+      assert.deepEqual(reply, { items: [expected], respaced: [] });
+      assert.deepEqual(await h.stored(item.id), expected);
     });
 
-    it('moves an item to another list and refuses a list that does not exist', async () => {
+    it('applies every entry of a batch, or none when one fails, naming the one that failed', async () => {
+      const a = await h.item(listId, 'a');
+      const b = await h.item(listId, 'b');
+      const c = await h.item(listId, 'c');
+      const later = '2026-02-03T04:05:06Z';
+      const updates = [
+        updateEntry(a, { status: 'done', updated_at: later }),
+        updateEntry(b, { status: 'done', updated_at: later }),
+      ];
+
+      const ok = await h.ok('items.update', { updates });
+      const stale = await h.call('items.update', {
+        updates: [updateEntry(c, { status: 'done' }), updateEntry(a, { status: 'todo' })],
+      });
+
+      assert.deepEqual(
+        ok.items.map((item: { status: string }) => item.status),
+        ['done', 'done'],
+      );
+      assert.equal(stale.status, 409);
+      assert.deepEqual(stale.body.error, {
+        kind: 'conflict',
+        message: `item "${a.id}" changed since it was read`,
+        index: 1,
+        id: a.id,
+      });
+      assert.equal((await h.stored(c.id)).status, 'todo');
+    });
+
+    it('reports an unknown item, an unknown status, a repeated id and an empty batch', async () => {
+      const a = await h.item(listId, 'a');
+      const b = await h.item(listId, 'b');
+      const reply = (updates: unknown[]) => h.call('items.update', { updates });
+
+      const unknown = await reply([updateEntry(a), updateEntry({ ...b, id: 99 })]);
+      const status = await reply([updateEntry(a, { status: 'nope' })]);
+      const repeated = await reply([updateEntry(a), updateEntry(b), updateEntry(a)]);
+      const empty = await reply([]);
+
+      assert.deepEqual(
+        [unknown.status, unknown.body.error.kind, unknown.body.error.index, unknown.body.error.id],
+        [404, 'not_found', 1, 99],
+      );
+      assert.deepEqual(
+        [status.body.error.kind, status.body.error.index, status.body.error.id],
+        ['invalid', 0, a.id],
+      );
+      assert.deepEqual(
+        [repeated.body.error.kind, repeated.body.error.index, repeated.body.error.id],
+        ['invalid', 2, a.id],
+      );
+      assert.equal(empty.body.error.kind, 'invalid');
+    });
+
+    it('moves an item to another list, at the bottom, and refuses a list that does not exist', async () => {
       const item = await h.item(listId, 'write');
       const other = (await h.ok('lists.create', listParams('Home'))).list.id;
+      await h.item(other, 'already there');
 
-      await h.ok('items.update', itemUpdate(item, { list_id: other }));
+      const { items } = await h.ok('items.update', itemUpdate(item, { list_id: other }));
 
+      assert.deepEqual([items[0].list_id, items[0].rank], [other, 'a1']);
       assert.deepEqual(await h.titles(listId), []);
-      assert.deepEqual(await h.titles(other), ['write']);
-      const missing = await h.call('items.update', itemUpdate(item, { list_id: 99 }));
-      assert.equal(missing.body.error.kind, 'invalid');
+      assert.deepEqual(await h.titles(other), ['already there', 'write']);
+      const missing = await h.call('items.update', itemUpdate(items[0], { list_id: 99 }));
+      assert.deepEqual(
+        [missing.body.error.kind, missing.body.error.index, missing.body.error.id],
+        ['invalid', 0, item.id],
+      );
     });
   });
 

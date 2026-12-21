@@ -4,8 +4,8 @@ import { id } from '../../../domain/fields.ts';
 import {
   BOTTOM,
   filterSchema,
-  guardedItemUpdateSchema,
   itemInputSchema,
+  itemUpdateSchema,
   listScopeSchema,
   placementSchema,
 } from '../../../domain/item.ts';
@@ -31,8 +31,11 @@ export const itemMethods = [
     (items, params) => items.create(params.list_id, params.placement ?? BOTTOM, params.items),
     { batch: 'items' },
   ),
-  write('items.update', guardedItemUpdateSchema, async (items, { item, expected_updated_at }) =>
-    items.update(item, expected_updated_at),
+  write(
+    'items.update',
+    z.object({ updates: batchOf(itemUpdateSchema) }),
+    (items, params) => items.update(params.updates),
+    { batch: 'updates' },
   ),
   write(
     'items.delete',
