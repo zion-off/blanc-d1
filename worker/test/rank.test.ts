@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { between, RankError, spread } from '../src/domain/rank/keys.ts';
+import { place, PlacementError, type Placement, type Ranked } from '../src/domain/rank/place.ts';
 
 type ErrorKind = 'invalid_key' | 'order' | 'placement' | 'anchor';
 type Case<W> = { name: string; want?: W; error?: ErrorKind };
@@ -10,6 +11,11 @@ type Vectors = {
   format: number;
   between: (Case<string> & { lower: string; upper: string })[];
   spread: (Case<string[]> & { lower: string; upper: string; n: number })[];
+  place: (Case<{ ranks: string[]; rewrites: Ranked[] }> & {
+    siblings: Ranked[];
+    placement: Placement;
+    n: number;
+  })[];
 };
 
 const vectors: Vectors = JSON.parse(
@@ -20,7 +26,7 @@ function outcome<T>(run: () => T): { value: T } | { error: ErrorKind } {
   try {
     return { value: run() };
   } catch (error) {
-    if (error instanceof RankError) return { error: error.kind };
+    if (error instanceof RankError || error instanceof PlacementError) return { error: error.kind };
     throw error;
   }
 }
@@ -51,6 +57,16 @@ describe('rank test vectors from blanc', () => {
       assert.deepEqual(
         outcome(() => spread(c.lower, c.upper, c.n)),
         expected(c, []),
+        c.name,
+      );
+    }
+  });
+
+  it('answers every place case like blanc', () => {
+    for (const c of vectors.place) {
+      assert.deepEqual(
+        outcome(() => place(c.siblings, c.placement, c.n)),
+        expected(c, { ranks: [], rewrites: [] }),
         c.name,
       );
     }
