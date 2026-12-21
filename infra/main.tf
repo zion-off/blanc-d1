@@ -45,7 +45,7 @@ locals {
     { name = "DB", type = "d1", id = cloudflare_d1_database.blanc_d1.id },
     { name = "TOKEN", type = "secret_text", text = var.token },
     { name = "TOKEN_NEXT", type = "secret_text", text = var.token_next },
-    { name = "FEED", type = "durable_object_namespace", class_name = "ChangeRelay" },
+    { name = "RELAY", type = "durable_object_namespace", class_name = "ChangeRelay" },
     { name = "RL_AUTH", type = "ratelimit", namespace_id = "6711", simple = { limit = 10, period = 60 } },
   ]
 }

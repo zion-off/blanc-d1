@@ -13,7 +13,7 @@ export type Config = z.output<typeof configSchema>;
 
 export type Bindings = z.input<typeof configSchema> & {
   DB: D1Database;
-  FEED: DurableObjectNamespace<ChangeRelay>;
+  RELAY: DurableObjectNamespace<ChangeRelay>;
   RL_AUTH: RateLimit;
 };
 

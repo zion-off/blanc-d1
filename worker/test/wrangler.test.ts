@@ -40,7 +40,7 @@ function replayMigrations(): { live: Set<string>; deleted: Set<string> } {
 }
 
 describe('the Durable Object of the change feed', () => {
-  const feed = config.durable_objects.bindings.find((binding) => binding.name === 'FEED');
+  const feed = config.durable_objects.bindings.find((binding) => binding.name === 'RELAY');
 
   it('is a class the migrations create and have not deleted', () => {
     assert.ok(feed !== undefined);
@@ -55,8 +55,8 @@ describe('the Durable Object of the change feed', () => {
     const previous = config.migrations.at(-2)!;
     const last = config.migrations.at(-1)!;
 
-    assert.deepEqual(terraformStrings(/name = "FEED".*class_name = "[^"]*"/), [
-      'FEED',
+    assert.deepEqual(terraformStrings(/name = "RELAY".*class_name = "[^"]*"/), [
+      'RELAY',
       'durable_object_namespace',
       feed!.class_name,
     ]);

@@ -50,7 +50,7 @@ export function createContainer(env: Bindings): Container {
   const config = resolveConfig(env);
   const verifier = new BearerTokenVerifier([config.TOKEN, config.TOKEN_NEXT]);
   return buildContainer(env.DB, verifier, new CloudflareAttemptLimiter(env.RL_AUTH), {
-    announcer: new DurableObjectAnnouncer(env.FEED),
-    subscribers: new DurableObjectGateway(env.FEED),
+    announcer: new DurableObjectAnnouncer(env.RELAY),
+    subscribers: new DurableObjectGateway(env.RELAY),
   });
 }
