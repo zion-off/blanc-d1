@@ -13,12 +13,22 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: pipeline-blanc-d1
+  cancel-in-progress: false
+
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  deploy:
+  migrate:
     needs: ci
+    uses: zion-off/workflows/.github/workflows/migrate-d1.yml@main
+    with:
+      migrations-dir: worker/migrations
+
+  deploy:
+    needs: [ci, migrate]
     uses: zion-off/workflows/.github/workflows/deploy.yml@main
     with:
       node-version: '26'

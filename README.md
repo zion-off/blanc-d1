@@ -42,9 +42,11 @@ Lists and items also carry three fields that the host sends and the Worker store
 | `updated_by` | string | The same rule as `created_by`. Required on create and on update, and replaced by every update. |
 | `meta` | object of strings | At most 32 keys. A key is 1 to 64 characters of `a-z`, `0-9`, `.`, `_` or `-` and starts with a letter or a digit. A value is at most 1024 characters on one line without control characters, and may be empty. Always present, `{}` when empty. Replaced as a whole by every update. |
 
-Characters are counted as Unicode code points, and a line break includes U+2028 and U+2029. A value that breaks a rule is answered with `invalid`. Reads, including `lists.summaries`, return the three fields. Statuses do not have them. Rows that existed before the fields were added read as `user` and `{}`.
+Characters are counted as Unicode code points, and a line break includes U+2028 and U+2029. A value that breaks a rule is answered with `invalid`. Reads, including `lists.summaries`, return the three fields. Statuses do not have them.
 
-The tables are created on the first request, and an isolate that has applied the schema does not check it again.
+The schema lives in `worker/migrations`. The `deploy` workflow applies new migrations to D1 through the shared `migrate-d1` workflow before it deploys the Worker, so a request never waits for a schema check. The first migration starts the database afresh: it drops the tables of blanc-store-d1 0.3.0 and earlier, with their rows. It keeps 0.3.0's record of the migrations it applied, so a 0.3.0 Worker that still serves during that deploy changes nothing; a later release removes that record. The `migrate` job needs the database to exist, so on a new Cloudflare account create it once with `terraform -chdir=infra apply -target=cloudflare_d1_database.blanc_d1` before the first deploy.
+
+A migration is named `0002_description.sql`: four digits, an underscore, then letters, digits, `_`, `.` or `-`, and `.sql`. Every statement ends with `;` and stays under 100 KB, and `pnpm test` checks these rules. Each file is applied in one atomic query with its record in `d1_migrations`, so a file that fails is not recorded and the Worker is not deployed. A migration runs while the previous Worker still serves, so it must work with that Worker too: add a column or table in one release and remove the old one in a later release. The run log shows a Time Travel bookmark taken before the first pending file, which you can restore the database to.
 
 ## Change feed
 
@@ -84,7 +86,7 @@ The options can also come from `BLANC_STORE_URL` and `BLANC_STORE_TOKEN`. The ad
 | `infra/` | The Terraform that deploys the Worker and its D1 database. |
 | `install.sh`, `scripts/test-install.sh` | The script that installs a release of the program, and its test. |
 | `Makefile` | Builds the program and packages it as a release archive. |
-| `.github/workflows/` | `ci` checks every pull request. `deploy` builds the Worker and applies the Terraform on a push to `main`. `release` publishes a GitHub release of the program when `VERSION` changes on `main`. `install` checks the install script. |
+| `.github/workflows/` | `ci` checks every pull request. `deploy` applies the D1 migrations, builds the Worker and applies the Terraform on a push to `main`. `release` publishes a GitHub release of the program when `VERSION` changes on `main`. `install` checks the install script. |
 
 Inside `worker/src`, `http/` holds the routes and middleware, `services/` the application logic, `repositories/` the D1 access, `feed/` the change feed and `auth/` the credential check. Services depend on interfaces, and `container.ts` is the only place that wires them to D1.
 
