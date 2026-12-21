@@ -399,6 +399,25 @@ describe('ChangePump', () => {
     assert.equal(pump.delivered, 3);
   });
 
+  it('relays a write announced while a read that ends in a resync is in flight', async () => {
+    const log = new MemoryLog();
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
+    log.append(list(1), list(2), list(3));
+    log.trimThrough(2);
+
+    const first = pump.announce(3);
+    log.append(list(4));
+    const second = pump.announce(4);
+    await Promise.all([first, second]);
+
+    assert.deepEqual(socket.sent, [
+      { seq: 3, resync: true },
+      { seq: 4, change: list(4) },
+    ]);
+    assert.deepEqual([pump.known, pump.delivered], [4, 4]);
+  });
+
   it('starts over with a resync when the log restarted below what it delivered', async () => {
     const log = new MemoryLog();
     const { socket, sub } = subscriber(0, { scope: watchAll });
