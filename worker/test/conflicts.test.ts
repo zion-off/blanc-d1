@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
   createHarness,
-  itemParams,
   itemUpdate,
   listParams,
   listUpdate,
@@ -33,25 +32,25 @@ describe('stale writes', () => {
 
   it('refuses an item update based on an older read and accepts it after reading again', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    const { item } = await h.ok('items.create', itemParams(list.id, 'task'));
+    const item = await h.item(list.id, 'task');
     const later = '2026-02-03T04:05:06.000001Z';
     await h.ok('items.update', itemUpdate(item, { status: 'done', updated_at: later }));
 
     const stale = await h.call('items.update', itemUpdate(item, { title: 'renamed' }));
-    const fresh = (await h.ok('items.get', { id: item.id })).item;
+    const fresh = await h.stored(item.id);
     await h.ok(
       'items.update',
       itemUpdate(fresh, { title: 'renamed', updated_at: '2026-02-03T04:05:06.000002Z' }),
     );
 
     assert.equal(stale.body.error.kind, 'conflict');
-    const stored = (await h.ok('items.get', { id: item.id })).item;
+    const stored = await h.stored(item.id);
     assert.deepEqual([stored.title, stored.status], ['renamed', 'done']);
   });
 
   it('reports a deleted record as not found rather than as a conflict', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    const { item } = await h.ok('items.create', itemParams(list.id, 'task'));
+    const item = await h.item(list.id, 'task');
     await h.ok('items.delete', { id: item.id });
     await h.ok('lists.delete', { id: list.id });
 
@@ -89,7 +88,7 @@ describe('stale writes', () => {
 
   it('requires expected_updated_at', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    const { item } = await h.ok('items.create', itemParams(list.id, 'task'));
+    const item = await h.item(list.id, 'task');
 
     for (const [method, params] of [
       ['lists.update', { list }],

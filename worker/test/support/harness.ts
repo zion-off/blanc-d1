@@ -60,6 +60,9 @@ export type Harness = {
   request(path: string, init?: RequestInit): Promise<Response>;
   call(method: string, params?: unknown): Promise<Reply>;
   ok(method: string, params?: unknown): Promise<any>;
+  item(listId: number, title: string, extra?: Record<string, unknown>): Promise<any>;
+  stored(id: number): Promise<any>;
+  titles(listId: number, filter?: unknown): Promise<string[]>;
 };
 
 export async function createHarness(
@@ -105,8 +108,16 @@ export async function createHarness(
     return reply.body;
   };
 
+  const item = async (listId: number, title: string, extra: Record<string, unknown> = {}) =>
+    (await ok('items.create', itemParams(listId, title, extra))).item;
+  const stored = async (id: number) => (await ok('items.get', { id })).item;
+  const titles = async (listId: number, filter: unknown = {}) =>
+    (await ok('items.by_list', { list_id: listId, filter })).items.map(
+      (i: { title: string }) => i.title,
+    );
+
   await ok('statuses.seed', { statuses: BUILTIN_STATUSES });
-  return { app, db, feed, limiter, request, call, ok };
+  return { app, db, feed, limiter, request, call, ok, item, stored, titles };
 }
 
 export function listParams(name: string, extra: Record<string, unknown> = {}) {

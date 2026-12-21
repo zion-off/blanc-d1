@@ -11,7 +11,7 @@ describe('relations between lists, items and statuses', () => {
 
   it('deletes a list together with its items', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    const { item } = await h.ok('items.create', itemParams(list.id, 'write'));
+    const item = await h.item(list.id, 'write');
 
     await h.ok('lists.delete', { id: list.id });
 
@@ -48,8 +48,8 @@ describe('relations between lists, items and statuses', () => {
     await h.ok('statuses.create', {
       status: { key: 'review', name: 'review', category: 'active', builtin: false, position: 0 },
     });
-    await h.ok('items.create', itemParams(listId, 'a', { status: 'review', rank: 'a0' }));
-    await h.ok('items.create', itemParams(listId, 'b', { status: 'review', rank: 'a1' }));
+    await h.item(listId, 'a', { status: 'review' });
+    await h.item(listId, 'b', { status: 'review' });
 
     const reply = await h.call('statuses.delete', { key: 'review' });
 

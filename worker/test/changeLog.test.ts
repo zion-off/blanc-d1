@@ -5,7 +5,6 @@ import {
   BUILTIN_STATUSES,
   createHarness,
   type Harness,
-  itemParams,
   itemUpdate,
   listParams,
   listUpdate,
@@ -39,7 +38,7 @@ describe('change recording', () => {
 
   it('records item changes in the list the item belongs to', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    const { item } = await h.ok('items.create', itemParams(list.id, 'Write'));
+    const item = await h.item(list.id, 'Write');
     await h.ok('items.update', itemUpdate(item, { status: 'done' }));
     await h.ok('items.delete', { id: item.id });
 
@@ -57,7 +56,7 @@ describe('change recording', () => {
   it('records a move in both the old and the new list', async () => {
     const { list: from } = await h.ok('lists.create', listParams('From'));
     const { list: to } = await h.ok('lists.create', listParams('To'));
-    const { item } = await h.ok('items.create', itemParams(from.id, 'Traveller'));
+    const item = await h.item(from.id, 'Traveller');
     await log.discardThrough(Number.MAX_SAFE_INTEGER);
 
     await h.ok('items.update', itemUpdate(item, { list_id: to.id }));

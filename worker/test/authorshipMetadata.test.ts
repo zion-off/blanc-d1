@@ -14,6 +14,8 @@ type Stored = { id: number; updated_at: string; created_at: string };
 
 type Subject = {
   key: 'list' | 'item';
+  pick(reply: any): Stored & Fields;
+  byId(stored: Stored): unknown;
   updateFields: string[];
   creatorAfterUpdate: string;
   create: string;
@@ -68,6 +70,8 @@ describe('authorship and metadata', () => {
   const subjects = (): Subject[] => [
     {
       key: 'list',
+      pick: (reply) => reply.list,
+      byId: (stored) => ({ id: stored.id }),
       updateFields: ['updated_by', 'meta'],
       creatorAfterUpdate: 'alice',
       create: 'lists.create',
@@ -84,6 +88,8 @@ describe('authorship and metadata', () => {
     },
     {
       key: 'item',
+      pick: (reply) => reply.item,
+      byId: (stored) => ({ id: stored.id }),
       updateFields: ['created_by', 'updated_by', 'meta'],
       creatorAfterUpdate: 'mallory',
       create: 'items.create',
@@ -92,7 +98,7 @@ describe('authorship and metadata', () => {
       newParams: (extra) => itemParams(listId, 'write', extra),
       updateParams: itemUpdate,
       reads: async (stored) => [
-        (await h.ok('items.get', { id: stored.id })).item,
+        await h.stored(stored.id),
         (await h.ok('items.by_list', { list_id: listId })).items[0],
       ],
     },
@@ -101,9 +107,9 @@ describe('authorship and metadata', () => {
   for (const subject of subjects()) {
     describe(`on a ${subject.key}`, () => {
       const create = async (extra: Fields = {}): Promise<Stored & Fields> =>
-        (await h.ok(subject.create, subject.newParams(extra)))[subject.key];
+        subject.pick(await h.ok(subject.create, subject.newParams(extra)));
       const read = async (stored: Stored): Promise<Stored & Fields> =>
-        (await h.ok(subject.get, { id: stored.id }))[subject.key];
+        subject.pick(await h.ok(subject.get, subject.byId(stored)));
 
       it('stores the three fields as given on create and returns them from every read', async () => {
         const meta = { source: 'cli', 'ticket.id': '42', empty: '' };
