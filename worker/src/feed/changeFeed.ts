@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { scopeSchema, type ChangeScope } from '../domain/change.ts';
 import { D1ChangeLog } from '../repositories/d1/changeLog.ts';
 import { ChangePump } from './pump.ts';
-import { encode, SocketSubscriber } from './subscriber.ts';
+import { SocketSubscriber } from './subscriber.ts';
 
 type FeedEnv = { DB: D1Database };
 
@@ -10,23 +10,21 @@ const POLICY_VIOLATION = 1008;
 const NORMAL_CLOSURE = 1000;
 const RETRY_DELAY_MS = 5_000;
 
+// ChangeFeed holds the WebSocket of every subscriber. A write announces the
+// seq it reached, and the feed relays the changes to the live subscribers.
 export class ChangeFeed extends DurableObject<FeedEnv> {
   readonly #pump: ChangePump;
 
   constructor(ctx: DurableObjectState, env: FeedEnv) {
     super(ctx, env);
     this.#pump = new ChangePump(new D1ChangeLog(env.DB), {
-      size: () => this.#subscribers('live').length,
-      deliver: (changes) => {
-        const encoded = encode(changes);
-        for (const subscriber of this.#subscribers('live')) subscriber.deliver(encoded);
-      },
+      live: () => this.#subscribers('live'),
     });
   }
 
-  async poke(): Promise<void> {
+  async poke(seq: number): Promise<void> {
     try {
-      await this.#pump.poke();
+      await this.#pump.announce(seq);
     } catch (error) {
       console.error('relaying changes failed; trying again shortly', { message: String(error) });
       await this.ctx.storage.setAlarm(Date.now() + RETRY_DELAY_MS);
@@ -35,14 +33,15 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
   }
 
   async alarm(): Promise<void> {
-    await this.#pump.poke();
+    await this.#pump.drain();
   }
 
+  // fetch accepts a subscriber without reading the log. The subscriber hears
+  // the changes from now on.
   async fetch(): Promise<Response> {
-    await this.#pump.poke();
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    SocketSubscriber.startLive(server, this.#pump.cursor);
+    SocketSubscriber.startLive(server, this.#pump.known);
     console.info('subscriber connected', { subscribers: this.ctx.getWebSockets().length });
     return new Response(null, { status: 101, webSocket: client });
   }

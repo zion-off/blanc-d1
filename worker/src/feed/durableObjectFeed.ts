@@ -10,8 +10,8 @@ export class DurableObjectAnnouncer implements ChangeAnnouncer {
     this.#feeds = feeds;
   }
 
-  announce(): Promise<void> {
-    return this.#feeds.getByName(FEED_NAME).poke();
+  announce(seq: number): Promise<void> {
+    return this.#feeds.getByName(FEED_NAME).poke(seq);
   }
 }
 

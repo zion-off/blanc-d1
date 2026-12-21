@@ -16,9 +16,10 @@ describe('announcing changes', () => {
   beforeEach(async () => {
     h = await createHarness();
     h.feed.announcements = 0;
+    h.feed.announced = [];
   });
 
-  it('announces after every method that writes', async () => {
+  it('announces the seq the change log reached after every method that writes', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const item = await h.item(list.id, 'Write');
     await h.ok('items.update', itemUpdate(item, { status: 'done' }));
@@ -28,7 +29,12 @@ describe('announcing changes', () => {
     await h.ok('statuses.create', { status: { key: 'later', name: 'Later', category: 'open' } });
     await h.ok('statuses.delete', { key: 'later' });
 
+    const { results } = await h.db
+      .prepare('SELECT seq FROM changes ORDER BY seq')
+      .all<{ seq: number }>();
+    const seqs = results.map((row) => row.seq);
     assert.equal(h.feed.announcements, 8);
+    assert.deepEqual(h.feed.announced, seqs.slice(-8));
   });
 
   it('announces a seed only when it adds a status', async () => {

@@ -38,11 +38,13 @@ export type Reply = { status: number; body: any };
 
 export class RecordingFeed implements ChangeAnnouncer, SubscriberGateway {
   announcements = 0;
+  announced: number[] = [];
   accepted: Request[] = [];
   failAnnouncements = false;
 
-  async announce(): Promise<void> {
+  async announce(seq: number): Promise<void> {
     this.announcements++;
+    this.announced.push(seq);
     if (this.failAnnouncements) throw new Error('feed unavailable');
   }
 
