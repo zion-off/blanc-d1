@@ -1,13 +1,15 @@
 import { z } from 'zod';
-import type { Change, ChangeLog, RecordedChange } from '../../domain/change.ts';
+import type { Change, ChangeLog, LogWindow, RecordedChange } from '../../domain/change.ts';
 import { itemRecordSchema } from '../../domain/item.ts';
 import { listRecordSchema } from '../../domain/list.ts';
 import { statusRecordSchema } from '../../domain/status.ts';
-import { execute, queryAll } from './query.ts';
+import { execute, queryAll, rowsOf } from './query.ts';
 
 // RECORDS reads the record a change carries, which the triggers in the
 // migrations write as JSON.
 const RECORDS = { list: listRecordSchema, item: itemRecordSchema, status: statusRecordSchema };
+
+const boundsRow = z.object({ trimmed_through: z.number(), head: z.number() });
 
 const changeRow = z
   .object({
@@ -48,5 +50,22 @@ export class D1ChangeLog implements ChangeLog {
 
   async discardThrough(seq: number): Promise<void> {
     await execute(this.#db.prepare('DELETE FROM changes WHERE seq <= ?').bind(seq));
+  }
+
+  async read(after: number, limit: number): Promise<LogWindow> {
+    const [bounds, changes] = await this.#db.batch([
+      this.#db.prepare(
+        `SELECT trimmed_through, MAX(trimmed_through, COALESCE((SELECT MAX(seq) FROM changes), 0)) AS head
+         FROM change_log`,
+      ),
+      this.#db
+        .prepare(
+          `SELECT seq, entity, op, list_id, ref, previous_list_id, record
+           FROM changes WHERE seq > ? ORDER BY seq LIMIT ?`,
+        )
+        .bind(after, limit),
+    ]);
+    const [{ trimmed_through, head }] = rowsOf(bounds, boundsRow) as [z.output<typeof boundsRow>];
+    return { trimmedThrough: trimmed_through, head, changes: rowsOf(changes, changeRow) };
   }
 }
