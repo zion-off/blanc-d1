@@ -38,6 +38,12 @@
       "want": "a1"
     },
     {
+      "name": "append to the last integer with a head below Z",
+      "lower": "Yzz",
+      "upper": "",
+      "want": "Z0"
+    },
+    {
       "name": "prepend to a0",
       "lower": "",
       "upper": "a0",
@@ -60,6 +66,12 @@
       "lower": "",
       "upper": "a0V",
       "want": "a0"
+    },
+    {
+      "name": "prepend to the first integer of a longer head",
+      "lower": "",
+      "upper": "b00",
+      "want": "az"
     },
     {
       "name": "between consecutive integers",
@@ -102,6 +114,12 @@
       "lower": "a0V",
       "upper": "a0W",
       "want": "a0VV"
+    },
+    {
+      "name": "fractions that differ by one digit, upper longer",
+      "lower": "a0V",
+      "upper": "a0W1",
+      "want": "a0W"
     },
     {
       "name": "next to a trailing 1",
@@ -1631,6 +1649,104 @@
           "a2"
         ],
         "rewrites": []
+      }
+    },
+    {
+      "name": "tie of corrupt ranks across the place",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a~"
+        },
+        {
+          "id": 3,
+          "rank": "a~"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1V"
+        ],
+        "rewrites": [
+          {
+            "id": 2,
+            "rank": "a1"
+          },
+          {
+            "id": 3,
+            "rank": "a2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty rank beside the place",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": ""
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "tie of empty ranks across the place",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": ""
+        },
+        {
+          "id": 2,
+          "rank": ""
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "ZyV"
+        ],
+        "rewrites": [
+          {
+            "id": 1,
+            "rank": "Zy"
+          },
+          {
+            "id": 2,
+            "rank": "Zz"
+          }
+        ]
       }
     },
     {
