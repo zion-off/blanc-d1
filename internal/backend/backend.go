@@ -16,7 +16,7 @@ import (
 
 const (
 	Name            = "d1"
-	ProtocolVersion = 1
+	ProtocolVersion = 2
 
 	optionURL   = "url"
 	optionToken = "token"
@@ -33,7 +33,8 @@ const (
 var forwarded = map[string]struct{}{
 	"lists.create": {}, "lists.get": {}, "lists.find_by_name": {}, "lists.all": {},
 	"lists.summaries": {}, "lists.update": {}, "lists.delete": {},
-	"items.create": {}, "items.get": {}, "items.by_list": {}, "items.update": {}, "items.delete": {},
+	"items.get": {}, "items.by_lists": {},
+	"items.create": {}, "items.update": {}, "items.delete": {},
 	"statuses.create": {}, "statuses.get": {}, "statuses.all": {}, "statuses.delete": {},
 }
 
@@ -107,7 +108,7 @@ func (b *Backend) initialize(ctx context.Context, raw json.RawMessage) (json.Raw
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid initialize parameters: " + err.Error()}
 	}
 	if params.ProtocolVersion != ProtocolVersion {
-		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("protocol version %d is not supported; this backend speaks version %d", params.ProtocolVersion, ProtocolVersion)}
+		return nil, &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "invalid", Message: fmt.Sprintf("protocol version %d is not supported; this store speaks version %d", params.ProtocolVersion, ProtocolVersion)}
 	}
 	remote, err := b.connect(params.Options[optionURL], params.Options[optionToken])
 	if err != nil {
@@ -171,7 +172,7 @@ func translate(method string, err error) *jsonrpc.Error {
 func fromWorker(method string, err *worker.Error) *jsonrpc.Error {
 	switch err.Kind {
 	case "not_found", "already_exists", "in_use", "invalid", "conflict":
-		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: err.Kind, Message: err.Message}
+		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: err.Kind, Message: err.Message, Entry: entryOf(err.Entry)}
 	case "unauthorized":
 		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: "the Worker rejected the token; check store.d1.token"}
 	case "rate_limited":
@@ -181,4 +182,11 @@ func fromWorker(method string, err *worker.Error) *jsonrpc.Error {
 	default:
 		return &jsonrpc.Error{Code: jsonrpc.CodeDomain, Kind: "internal", Message: "the Worker failed: " + err.Message}
 	}
+}
+
+func entryOf(entry *worker.Entry) *jsonrpc.Entry {
+	if entry == nil {
+		return nil
+	}
+	return &jsonrpc.Entry{Index: entry.Index, ID: entry.ID}
 }
