@@ -37,7 +37,9 @@ export async function relay(log: ChangeLog, target: RelayTarget): Promise<void> 
 // lostTrack tells whether a read of the log after a seq cannot tell what came
 // next: the changes were trimmed, or the log restarted below them. Only seqs
 // already recorded become a goal, so a read issued once the log reached goal
-// finds the changes up to it unless they are gone.
+// finds the changes up to it unless they are gone. That holds only while the
+// log is read from the primary database: a read replica that lags a write
+// lacks the seq it announced, and every live subscriber would get a resync.
 function lostTrack(window: LogWindow, after: number, goal: number): boolean {
   return (
     after < window.trimmedThrough ||
