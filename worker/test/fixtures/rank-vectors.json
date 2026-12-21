@@ -1,0 +1,3651 @@
+{
+  "format": 1,
+  "between": [
+    {
+      "name": "empty list",
+      "lower": "",
+      "upper": "",
+      "want": "a0"
+    },
+    {
+      "name": "append to a0",
+      "lower": "a0",
+      "upper": "",
+      "want": "a1"
+    },
+    {
+      "name": "append to a1",
+      "lower": "a1",
+      "upper": "",
+      "want": "a2"
+    },
+    {
+      "name": "append across a digit carry",
+      "lower": "az",
+      "upper": "",
+      "want": "b00"
+    },
+    {
+      "name": "append to the last negative integer",
+      "lower": "Zz",
+      "upper": "",
+      "want": "a0"
+    },
+    {
+      "name": "append to a fraction",
+      "lower": "a0V",
+      "upper": "",
+      "want": "a1"
+    },
+    {
+      "name": "prepend to a0",
+      "lower": "",
+      "upper": "a0",
+      "want": "Zz"
+    },
+    {
+      "name": "prepend to Zz",
+      "lower": "",
+      "upper": "Zz",
+      "want": "Zy"
+    },
+    {
+      "name": "prepend across a digit borrow",
+      "lower": "",
+      "upper": "Z0",
+      "want": "Yzz"
+    },
+    {
+      "name": "prepend to a fraction",
+      "lower": "",
+      "upper": "a0V",
+      "want": "a0"
+    },
+    {
+      "name": "between consecutive integers",
+      "lower": "a0",
+      "upper": "a1",
+      "want": "a0V"
+    },
+    {
+      "name": "between integers two apart",
+      "lower": "a0",
+      "upper": "a2",
+      "want": "a1"
+    },
+    {
+      "name": "between a0 and a0V",
+      "lower": "a0",
+      "upper": "a0V",
+      "want": "a0G"
+    },
+    {
+      "name": "between a0V and a1",
+      "lower": "a0V",
+      "upper": "a1",
+      "want": "a0l"
+    },
+    {
+      "name": "across zero",
+      "lower": "Zz",
+      "upper": "a0",
+      "want": "ZzV"
+    },
+    {
+      "name": "across integer lengths",
+      "lower": "az",
+      "upper": "b00",
+      "want": "azV"
+    },
+    {
+      "name": "adjacent digits in a fraction",
+      "lower": "a0V",
+      "upper": "a0W",
+      "want": "a0VV"
+    },
+    {
+      "name": "next to a trailing 1",
+      "lower": "a0",
+      "upper": "a01",
+      "want": "a00V"
+    },
+    {
+      "name": "last digit below the next integer",
+      "lower": "a0z",
+      "upper": "a1",
+      "want": "a0zV"
+    },
+    {
+      "name": "long fractions",
+      "lower": "a0000000000000000000001",
+      "upper": "a0000000000000000000002",
+      "want": "a0000000000000000000001V"
+    },
+    {
+      "name": "long shared prefix",
+      "lower": "a0zzzzzzzzzzzzzzzzzzzz",
+      "upper": "a1",
+      "want": "a0zzzzzzzzzzzzzzzzzzzzV"
+    },
+    {
+      "name": "append to the largest integer",
+      "lower": "zzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "upper": "",
+      "want": "zzzzzzzzzzzzzzzzzzzzzzzzzzzV"
+    },
+    {
+      "name": "append past the largest integer",
+      "lower": "zzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "upper": "",
+      "want": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzV"
+    },
+    {
+      "name": "prepend to the smallest key",
+      "lower": "",
+      "upper": "A000000000000000000000000001",
+      "want": "A000000000000000000000000000V"
+    },
+    {
+      "name": "prepend to the second smallest integer",
+      "lower": "",
+      "upper": "A00000000000000000000000001",
+      "want": "A00000000000000000000000000V"
+    },
+    {
+      "name": "prepend to a long negative integer",
+      "lower": "",
+      "upper": "B0000000000000000000000000",
+      "want": "Azzzzzzzzzzzzzzzzzzzzzzzzzz"
+    },
+    {
+      "name": "error: reversed bounds",
+      "lower": "a1",
+      "upper": "a0",
+      "error": "order"
+    },
+    {
+      "name": "error: equal bounds",
+      "lower": "a1",
+      "upper": "a1",
+      "error": "order"
+    },
+    {
+      "name": "error: trailing zero",
+      "lower": "a00",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: bad head",
+      "lower": "!",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: integer too short",
+      "lower": "a",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: the reserved smallest integer",
+      "lower": "A00000000000000000000000000",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: bad integer digit",
+      "lower": "Z!",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: bad digit in a long integer",
+      "lower": "b0~",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: space",
+      "lower": "Y0 ",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: bad fraction digit",
+      "lower": "a0-",
+      "upper": "",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: invalid upper bound",
+      "lower": "",
+      "upper": "a~",
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: invalid upper with valid lower",
+      "lower": "a0",
+      "upper": "a1!",
+      "error": "invalid_key"
+    },
+    {
+      "name": "random insertion 1",
+      "lower": "",
+      "upper": "",
+      "want": "a0"
+    },
+    {
+      "name": "random insertion 2",
+      "lower": "",
+      "upper": "a0",
+      "want": "Zz"
+    },
+    {
+      "name": "random insertion 3",
+      "lower": "Zz",
+      "upper": "a0",
+      "want": "ZzV"
+    },
+    {
+      "name": "random insertion 4",
+      "lower": "ZzV",
+      "upper": "a0",
+      "want": "Zzl"
+    },
+    {
+      "name": "random insertion 5",
+      "lower": "ZzV",
+      "upper": "Zzl",
+      "want": "Zzd"
+    },
+    {
+      "name": "random insertion 6",
+      "lower": "Zzl",
+      "upper": "a0",
+      "want": "Zzt"
+    },
+    {
+      "name": "random insertion 7",
+      "lower": "Zz",
+      "upper": "ZzV",
+      "want": "ZzG"
+    },
+    {
+      "name": "random insertion 8",
+      "lower": "Zzt",
+      "upper": "a0",
+      "want": "Zzx"
+    },
+    {
+      "name": "random insertion 9",
+      "lower": "Zzl",
+      "upper": "Zzt",
+      "want": "Zzp"
+    },
+    {
+      "name": "random insertion 10",
+      "lower": "Zzp",
+      "upper": "Zzt",
+      "want": "Zzr"
+    },
+    {
+      "name": "random insertion 11",
+      "lower": "Zzp",
+      "upper": "Zzr",
+      "want": "Zzq"
+    },
+    {
+      "name": "random insertion 12",
+      "lower": "Zzq",
+      "upper": "Zzr",
+      "want": "ZzqV"
+    },
+    {
+      "name": "random insertion 13",
+      "lower": "Zzt",
+      "upper": "Zzx",
+      "want": "Zzv"
+    },
+    {
+      "name": "random insertion 14",
+      "lower": "",
+      "upper": "Zz",
+      "want": "Zy"
+    },
+    {
+      "name": "random insertion 15",
+      "lower": "",
+      "upper": "Zy",
+      "want": "Zx"
+    },
+    {
+      "name": "random insertion 16",
+      "lower": "",
+      "upper": "Zx",
+      "want": "Zw"
+    },
+    {
+      "name": "random insertion 17",
+      "lower": "Zzl",
+      "upper": "Zzp",
+      "want": "Zzn"
+    },
+    {
+      "name": "random insertion 18",
+      "lower": "ZzqV",
+      "upper": "Zzr",
+      "want": "Zzql"
+    },
+    {
+      "name": "random insertion 19",
+      "lower": "Zy",
+      "upper": "Zz",
+      "want": "ZyV"
+    },
+    {
+      "name": "random insertion 20",
+      "lower": "Zzt",
+      "upper": "Zzv",
+      "want": "Zzu"
+    },
+    {
+      "name": "random insertion 21",
+      "lower": "Zz",
+      "upper": "ZzG",
+      "want": "Zz8"
+    },
+    {
+      "name": "random insertion 22",
+      "lower": "Zzql",
+      "upper": "Zzr",
+      "want": "Zzqt"
+    },
+    {
+      "name": "random insertion 23",
+      "lower": "Zz",
+      "upper": "Zz8",
+      "want": "Zz4"
+    },
+    {
+      "name": "random insertion 24",
+      "lower": "Zz",
+      "upper": "Zz4",
+      "want": "Zz2"
+    },
+    {
+      "name": "random insertion 25",
+      "lower": "ZzqV",
+      "upper": "Zzql",
+      "want": "Zzqd"
+    },
+    {
+      "name": "random insertion 26",
+      "lower": "Zz8",
+      "upper": "ZzG",
+      "want": "ZzC"
+    },
+    {
+      "name": "random insertion 27",
+      "lower": "ZzV",
+      "upper": "Zzd",
+      "want": "ZzZ"
+    },
+    {
+      "name": "random insertion 28",
+      "lower": "Zzp",
+      "upper": "Zzq",
+      "want": "ZzpV"
+    },
+    {
+      "name": "random insertion 29",
+      "lower": "Zx",
+      "upper": "Zy",
+      "want": "ZxV"
+    },
+    {
+      "name": "random insertion 30",
+      "lower": "Zzqt",
+      "upper": "Zzr",
+      "want": "Zzqx"
+    },
+    {
+      "name": "random insertion 31",
+      "lower": "Zw",
+      "upper": "Zx",
+      "want": "ZwV"
+    },
+    {
+      "name": "random insertion 32",
+      "lower": "Zzl",
+      "upper": "Zzn",
+      "want": "Zzm"
+    },
+    {
+      "name": "random insertion 33",
+      "lower": "Zzqt",
+      "upper": "Zzqx",
+      "want": "Zzqv"
+    },
+    {
+      "name": "random insertion 34",
+      "lower": "Zz2",
+      "upper": "Zz4",
+      "want": "Zz3"
+    },
+    {
+      "name": "random insertion 35",
+      "lower": "Zzp",
+      "upper": "ZzpV",
+      "want": "ZzpG"
+    },
+    {
+      "name": "random insertion 36",
+      "lower": "Zx",
+      "upper": "ZxV",
+      "want": "ZxG"
+    },
+    {
+      "name": "random insertion 37",
+      "lower": "ZzZ",
+      "upper": "Zzd",
+      "want": "Zzb"
+    },
+    {
+      "name": "random insertion 38",
+      "lower": "Zz2",
+      "upper": "Zz3",
+      "want": "Zz2V"
+    },
+    {
+      "name": "random insertion 39",
+      "lower": "Zzq",
+      "upper": "ZzqV",
+      "want": "ZzqG"
+    },
+    {
+      "name": "random insertion 40",
+      "lower": "Zzqx",
+      "upper": "Zzr",
+      "want": "Zzqz"
+    },
+    {
+      "name": "random insertion 41",
+      "lower": "ZzC",
+      "upper": "ZzG",
+      "want": "ZzE"
+    },
+    {
+      "name": "random insertion 42",
+      "lower": "ZzqV",
+      "upper": "Zzqd",
+      "want": "ZzqZ"
+    },
+    {
+      "name": "random insertion 43",
+      "lower": "",
+      "upper": "Zw",
+      "want": "Zv"
+    },
+    {
+      "name": "random insertion 44",
+      "lower": "ZzZ",
+      "upper": "Zzb",
+      "want": "Zza"
+    },
+    {
+      "name": "random insertion 45",
+      "lower": "Zz4",
+      "upper": "Zz8",
+      "want": "Zz6"
+    },
+    {
+      "name": "random insertion 46",
+      "lower": "Zzqd",
+      "upper": "Zzql",
+      "want": "Zzqh"
+    },
+    {
+      "name": "random insertion 47",
+      "lower": "Zx",
+      "upper": "ZxG",
+      "want": "Zx8"
+    },
+    {
+      "name": "random insertion 48",
+      "lower": "Zzq",
+      "upper": "ZzqG",
+      "want": "Zzq8"
+    },
+    {
+      "name": "random insertion 49",
+      "lower": "ZzpG",
+      "upper": "ZzpV",
+      "want": "ZzpO"
+    },
+    {
+      "name": "random insertion 50",
+      "lower": "",
+      "upper": "Zv",
+      "want": "Zu"
+    },
+    {
+      "name": "random insertion 51",
+      "lower": "ZzpG",
+      "upper": "ZzpO",
+      "want": "ZzpK"
+    },
+    {
+      "name": "random insertion 52",
+      "lower": "Zu",
+      "upper": "Zv",
+      "want": "ZuV"
+    },
+    {
+      "name": "random insertion 53",
+      "lower": "Zz2V",
+      "upper": "Zz3",
+      "want": "Zz2l"
+    },
+    {
+      "name": "random insertion 54",
+      "lower": "",
+      "upper": "Zu",
+      "want": "Zt"
+    },
+    {
+      "name": "random insertion 55",
+      "lower": "Zzr",
+      "upper": "Zzt",
+      "want": "Zzs"
+    },
+    {
+      "name": "random insertion 56",
+      "lower": "ZzpG",
+      "upper": "ZzpK",
+      "want": "ZzpI"
+    },
+    {
+      "name": "random insertion 57",
+      "lower": "Zzqv",
+      "upper": "Zzqx",
+      "want": "Zzqw"
+    },
+    {
+      "name": "random insertion 58",
+      "lower": "ZzpI",
+      "upper": "ZzpK",
+      "want": "ZzpJ"
+    },
+    {
+      "name": "random insertion 59",
+      "lower": "Zz4",
+      "upper": "Zz6",
+      "want": "Zz5"
+    },
+    {
+      "name": "random insertion 60",
+      "lower": "Zzt",
+      "upper": "Zzu",
+      "want": "ZztV"
+    },
+    {
+      "name": "random insertion 61",
+      "lower": "Zzv",
+      "upper": "Zzx",
+      "want": "Zzw"
+    },
+    {
+      "name": "random insertion 62",
+      "lower": "Zzqw",
+      "upper": "Zzqx",
+      "want": "ZzqwV"
+    },
+    {
+      "name": "random insertion 63",
+      "lower": "Zzs",
+      "upper": "Zzt",
+      "want": "ZzsV"
+    },
+    {
+      "name": "random insertion 64",
+      "lower": "Zzm",
+      "upper": "Zzn",
+      "want": "ZzmV"
+    },
+    {
+      "name": "random insertion 65",
+      "lower": "ZzpG",
+      "upper": "ZzpI",
+      "want": "ZzpH"
+    },
+    {
+      "name": "random insertion 66",
+      "lower": "Zzql",
+      "upper": "Zzqt",
+      "want": "Zzqp"
+    },
+    {
+      "name": "random insertion 67",
+      "lower": "Zzn",
+      "upper": "Zzp",
+      "want": "Zzo"
+    },
+    {
+      "name": "random insertion 68",
+      "lower": "",
+      "upper": "Zt",
+      "want": "Zs"
+    },
+    {
+      "name": "random insertion 69",
+      "lower": "Zzqp",
+      "upper": "Zzqt",
+      "want": "Zzqr"
+    },
+    {
+      "name": "random insertion 70",
+      "lower": "Zzq8",
+      "upper": "ZzqG",
+      "want": "ZzqC"
+    },
+    {
+      "name": "random insertion 71",
+      "lower": "Zz",
+      "upper": "Zz2",
+      "want": "Zz1"
+    },
+    {
+      "name": "random insertion 72",
+      "lower": "Zzqh",
+      "upper": "Zzql",
+      "want": "Zzqj"
+    },
+    {
+      "name": "random insertion 73",
+      "lower": "Zzqr",
+      "upper": "Zzqt",
+      "want": "Zzqs"
+    },
+    {
+      "name": "random insertion 74",
+      "lower": "Zs",
+      "upper": "Zt",
+      "want": "ZsV"
+    },
+    {
+      "name": "random insertion 75",
+      "lower": "ZzsV",
+      "upper": "Zzt",
+      "want": "Zzsl"
+    },
+    {
+      "name": "random insertion 76",
+      "lower": "Zzb",
+      "upper": "Zzd",
+      "want": "Zzc"
+    },
+    {
+      "name": "random insertion 77",
+      "lower": "Zzsl",
+      "upper": "Zzt",
+      "want": "Zzst"
+    },
+    {
+      "name": "random insertion 78",
+      "lower": "Zzc",
+      "upper": "Zzd",
+      "want": "ZzcV"
+    },
+    {
+      "name": "random insertion 79",
+      "lower": "ZzpV",
+      "upper": "Zzq",
+      "want": "Zzpl"
+    },
+    {
+      "name": "random insertion 80",
+      "lower": "Zx",
+      "upper": "Zx8",
+      "want": "Zx4"
+    }
+  ],
+  "spread": [
+    {
+      "name": "nothing",
+      "lower": "a0",
+      "upper": "a1",
+      "n": 0
+    },
+    {
+      "name": "empty list",
+      "lower": "",
+      "upper": "",
+      "n": 5,
+      "want": [
+        "a0",
+        "a1",
+        "a2",
+        "a3",
+        "a4"
+      ]
+    },
+    {
+      "name": "after a key",
+      "lower": "a5",
+      "upper": "",
+      "n": 3,
+      "want": [
+        "a6",
+        "a7",
+        "a8"
+      ]
+    },
+    {
+      "name": "before a key",
+      "lower": "",
+      "upper": "a0",
+      "n": 3,
+      "want": [
+        "Zx",
+        "Zy",
+        "Zz"
+      ]
+    },
+    {
+      "name": "one between",
+      "lower": "a0",
+      "upper": "a0V",
+      "n": 1,
+      "want": [
+        "a0G"
+      ]
+    },
+    {
+      "name": "three between",
+      "lower": "a0",
+      "upper": "a1",
+      "n": 3,
+      "want": [
+        "a0G",
+        "a0V",
+        "a0l"
+      ]
+    },
+    {
+      "name": "ten between",
+      "lower": "a0",
+      "upper": "a1",
+      "n": 10,
+      "want": [
+        "a08",
+        "a0G",
+        "a0O",
+        "a0S",
+        "a0V",
+        "a0d",
+        "a0h",
+        "a0l",
+        "a0t",
+        "a0x"
+      ]
+    },
+    {
+      "name": "across zero",
+      "lower": "Zz",
+      "upper": "a0",
+      "n": 4,
+      "want": [
+        "ZzG",
+        "ZzV",
+        "Zzl",
+        "Zzt"
+      ]
+    },
+    {
+      "name": "many past the largest integer",
+      "lower": "zzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "upper": "",
+      "n": 3,
+      "want": [
+        "zzzzzzzzzzzzzzzzzzzzzzzzzzzV",
+        "zzzzzzzzzzzzzzzzzzzzzzzzzzzl",
+        "zzzzzzzzzzzzzzzzzzzzzzzzzzzt"
+      ]
+    },
+    {
+      "name": "error: reversed bounds",
+      "lower": "a1",
+      "upper": "a0",
+      "n": 2,
+      "error": "order"
+    },
+    {
+      "name": "error: invalid lower",
+      "lower": "Z!",
+      "upper": "",
+      "n": 2,
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: invalid upper",
+      "lower": "",
+      "upper": "a~",
+      "n": 2,
+      "error": "invalid_key"
+    }
+  ],
+  "place": [
+    {
+      "name": "top of an empty list",
+      "siblings": [],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "bottom of an empty list",
+      "siblings": [],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "three at the top of an empty list",
+      "siblings": [],
+      "placement": {
+        "position": "top"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a0",
+          "a1",
+          "a2"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "top",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "three at the top",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "Zx",
+          "Zy",
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "bottom",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a2"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "three at the bottom",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a2",
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "before the first",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "after the first",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "before the middle",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "after the middle, three",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a1G",
+          "a1V",
+          "a1l"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "before the last",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 3
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "after the last",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 3
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "only item, before",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "only item, after",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "top above a tie",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "bottom below a tie",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "beside a tie, not across it",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "tie: whole list, after the first",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0V"
+        ],
+        "rewrites": [
+          {
+            "id": 2,
+            "rank": "a1"
+          },
+          {
+            "id": 3,
+            "rank": "a2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tie: whole list, before the last, two",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 3
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a1V",
+          "a1l"
+        ],
+        "rewrites": [
+          {
+            "id": 2,
+            "rank": "a1"
+          },
+          {
+            "id": 3,
+            "rank": "a2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tie: run between neighbours",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a01"
+        },
+        {
+          "id": 3,
+          "rank": "a01"
+        },
+        {
+          "id": 4,
+          "rank": "a01"
+        },
+        {
+          "id": 5,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0O"
+        ],
+        "rewrites": [
+          {
+            "id": 2,
+            "rank": "a0G"
+          },
+          {
+            "id": 3,
+            "rank": "a0V"
+          },
+          {
+            "id": 4,
+            "rank": "a0l"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tie: run at the top",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "ZzV"
+        ],
+        "rewrites": [
+          {
+            "id": 1,
+            "rank": "Zz"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tie: run at the bottom",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 4,
+      "want": {
+        "ranks": [
+          "ZyG",
+          "ZyV",
+          "Zyl",
+          "Zyt"
+        ],
+        "rewrites": [
+          {
+            "id": 2,
+            "rank": "Zy"
+          },
+          {
+            "id": 3,
+            "rank": "Zz"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tie: a respaced rank equals the old one",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0V"
+        ],
+        "rewrites": [
+          {
+            "id": 3,
+            "rank": "a1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tie: two runs, only one respaced",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 3
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1V"
+        ],
+        "rewrites": [
+          {
+            "id": 4,
+            "rank": "a2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tie: long run",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a1"
+        },
+        {
+          "id": 6,
+          "rank": "a1"
+        },
+        {
+          "id": 7,
+          "rank": "a1"
+        },
+        {
+          "id": 8,
+          "rank": "a1"
+        },
+        {
+          "id": 9,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 5
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a0t",
+          "a0x"
+        ],
+        "rewrites": [
+          {
+            "id": 2,
+            "rank": "a0G"
+          },
+          {
+            "id": 3,
+            "rank": "a0V"
+          },
+          {
+            "id": 4,
+            "rank": "a0l"
+          },
+          {
+            "id": 6,
+            "rank": "a1G"
+          },
+          {
+            "id": 7,
+            "rank": "a1V"
+          },
+          {
+            "id": 8,
+            "rank": "a1l"
+          }
+        ]
+      }
+    },
+    {
+      "name": "corrupt rank away from the place",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Z!"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a2"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "error: no items",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 0,
+      "error": "placement"
+    },
+    {
+      "name": "error: unknown position",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "middle"
+      },
+      "n": 1,
+      "error": "placement"
+    },
+    {
+      "name": "error: anchor on top",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "top",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "error": "placement"
+    },
+    {
+      "name": "error: anchor on bottom",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "bottom",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "error": "placement"
+    },
+    {
+      "name": "error: anchor not in the list",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 9
+      },
+      "n": 1,
+      "error": "anchor"
+    },
+    {
+      "name": "error: no anchor",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "before"
+      },
+      "n": 1,
+      "error": "anchor"
+    },
+    {
+      "name": "error: anchor in an empty list",
+      "siblings": [],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "error": "anchor"
+    },
+    {
+      "name": "error: unsorted ranks",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a1"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "error": "order"
+    },
+    {
+      "name": "error: unsorted ids in a tie",
+      "siblings": [
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 1,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "error": "order"
+    },
+    {
+      "name": "error: corrupt rank beside the place",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a~"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "error": "invalid_key"
+    },
+    {
+      "name": "error: corrupt rank around a tie",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Z!"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "error": "invalid_key"
+    },
+    {
+      "name": "random 1",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 2",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 3
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "ZzV",
+          "a0",
+          "a0V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 3",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "Zz"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a1"
+        },
+        {
+          "id": 6,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 4",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zx"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zv",
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 5",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4",
+          "a5"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 6",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 7",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 3
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a0",
+          "a0V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 8",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 2
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zy",
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 9",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "ZxV",
+          "Zy",
+          "ZyV"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 10",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a1"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a2",
+          "a3"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 11",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a1",
+          "a2",
+          "a3"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 12",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zx"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zv",
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 13",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "ZzV",
+          "a0",
+          "a0G"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 14",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 3
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a1G",
+          "a1V",
+          "a1l"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 15",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 16",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 17",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zx",
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 18",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a0V"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zx",
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 19",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 3
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a1G",
+          "a1V",
+          "a1l"
+        ],
+        "rewrites": [
+          {
+            "id": 4,
+            "rank": "a2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "random 20",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a0",
+          "a0G"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 21",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        },
+        {
+          "id": 4,
+          "rank": "a0V"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 4
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a0G",
+          "a0V",
+          "a0l"
+        ],
+        "rewrites": [
+          {
+            "id": 3,
+            "rank": "a0"
+          },
+          {
+            "id": 4,
+            "rank": "a1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "random 22",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "Zz"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a1"
+        },
+        {
+          "id": 6,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "Zu",
+          "Zv",
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 23",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "Zz"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 24",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0V"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 3
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 25",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "Zw",
+          "Zx",
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 26",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        },
+        {
+          "id": 6,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "Zx",
+          "Zy",
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 27",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        },
+        {
+          "id": 4,
+          "rank": "a0V"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "Zu",
+          "Zv",
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 28",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 29",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 4
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1V"
+        ],
+        "rewrites": [
+          {
+            "id": 3,
+            "rank": "a1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "random 30",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "Zz"
+        },
+        {
+          "id": 4,
+          "rank": "a0V"
+        },
+        {
+          "id": 5,
+          "rank": "a0V"
+        },
+        {
+          "id": 6,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a2",
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 31",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a0V"
+        },
+        {
+          "id": 5,
+          "rank": "a0V"
+        },
+        {
+          "id": 6,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 32",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zx"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a0V"
+        },
+        {
+          "id": 5,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 3
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0G"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 33",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zx"
+        },
+        {
+          "id": 3,
+          "rank": "Zz"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 4
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "ZzV",
+          "a0",
+          "a1"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 34",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a0G",
+          "a0V",
+          "a0l"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 35",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "ZzV",
+          "a0",
+          "a0V"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 36",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zx"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 37",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0V"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a2",
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 38",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a2"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 39",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4",
+          "a5"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 40",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a1"
+        },
+        {
+          "id": 2,
+          "rank": "a2"
+        },
+        {
+          "id": 3,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 2
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a1V",
+          "a1l"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 41",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 2
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zy",
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 42",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 1
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 43",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zz"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 44",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zx"
+        },
+        {
+          "id": 3,
+          "rank": "Zx"
+        },
+        {
+          "id": 4,
+          "rank": "Zz"
+        },
+        {
+          "id": 5,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a2",
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 45",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 46",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a0",
+          "a1",
+          "a2"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 47",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a0V"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zz",
+          "a0"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 48",
+      "siblings": [],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a0",
+          "a1",
+          "a2"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 49",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "Zy",
+          "Zz",
+          "a0"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 50",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a0"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "after",
+        "anchor_id": 3
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0V"
+        ],
+        "rewrites": [
+          {
+            "id": 4,
+            "rank": "a1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "random 51",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 52",
+      "siblings": [],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a0"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 53",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a1"
+        },
+        {
+          "id": 5,
+          "rank": "a2"
+        },
+        {
+          "id": 6,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 3,
+      "want": {
+        "ranks": [
+          "a3",
+          "a4",
+          "a5"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 54",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a0V"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 2
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 55",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a0V"
+        },
+        {
+          "id": 3,
+          "rank": "a1"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zv",
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 56",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zz"
+        },
+        {
+          "id": 2,
+          "rank": "Zz"
+        },
+        {
+          "id": 3,
+          "rank": "a0V"
+        }
+      ],
+      "placement": {
+        "position": "before",
+        "anchor_id": 1
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "Zx",
+          "Zy"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 57",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a1"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 58",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "a0"
+        },
+        {
+          "id": 3,
+          "rank": "a0"
+        },
+        {
+          "id": 4,
+          "rank": "a2"
+        }
+      ],
+      "placement": {
+        "position": "top"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "Zw"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 59",
+      "siblings": [],
+      "placement": {
+        "position": "top"
+      },
+      "n": 2,
+      "want": {
+        "ranks": [
+          "a0",
+          "a1"
+        ],
+        "rewrites": []
+      }
+    },
+    {
+      "name": "random 60",
+      "siblings": [
+        {
+          "id": 1,
+          "rank": "Zx"
+        },
+        {
+          "id": 2,
+          "rank": "Zx"
+        },
+        {
+          "id": 3,
+          "rank": "Zx"
+        },
+        {
+          "id": 4,
+          "rank": "Zz"
+        },
+        {
+          "id": 5,
+          "rank": "a0V"
+        }
+      ],
+      "placement": {
+        "position": "bottom"
+      },
+      "n": 1,
+      "want": {
+        "ranks": [
+          "a1"
+        ],
+        "rewrites": []
+      }
+    }
+  ]
+}
