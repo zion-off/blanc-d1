@@ -22,7 +22,7 @@ export function rpcRoutes(methods: readonly Method[]): Hono<AppEnv> {
     const method = byName.get(name);
     if (method === undefined) throw unknownMethod(name);
     const { result, seq } = await method.invoke(c.get('container'), await readBody(c.req.raw));
-    if (seq !== null) announceInBackground(c);
+    if (seq !== null) announceInBackground(c, seq);
     return c.json(result ?? null);
   });
 }

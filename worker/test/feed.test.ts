@@ -227,85 +227,94 @@ describe('SocketSubscriber', () => {
 });
 
 describe('ChangePump', () => {
-  function pumpOver(log: MemoryLog, subscribers = 1) {
-    const delivered: Change[][] = [];
-    const audience = {
-      size: () => subscribers,
-      deliver: (changes: readonly RecordedChange[]) =>
-        delivered.push(changes.map(({ change }) => change)),
-    };
-    return { pump: new ChangePump(log, audience), delivered };
+  function pumpOver(log: MemoryLog, subscribers: SocketSubscriber[]) {
+    const pump = new ChangePump(log, {
+      live: () => subscribers.filter((sub) => sub.phase === 'live'),
+    });
+    return { pump };
   }
 
-  it('clears the recorded changes without reading them when nobody is subscribed', async () => {
+  it('reads nothing when nobody is subscribed and remembers how far the log got', async () => {
     const log = new MemoryLog();
-    const { pump, delivered } = pumpOver(log, 0);
+    const { pump } = pumpOver(log, []);
     log.append(list(1), item(1));
 
-    await pump.poke();
+    await pump.announce(2);
 
-    assert.deepEqual(delivered, []);
-    assert.deepEqual(log.rows, []);
     assert.equal(log.reads, 0);
+    assert.deepEqual([pump.known, pump.delivered], [2, 2]);
   });
 
-  it('delivers recorded changes once and discards them', async () => {
+  it('relays recorded changes once to every live subscriber', async () => {
     const log = new MemoryLog();
-    const { pump, delivered } = pumpOver(log);
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
     log.append(list(1), item(1));
 
-    await pump.poke();
-    await pump.poke();
+    await pump.announce(2);
+    await pump.announce(2);
 
-    assert.deepEqual(delivered, [[list(1), item(1)]]);
-    assert.deepEqual(log.rows, []);
+    assert.deepEqual(socket.sent, [
+      { seq: 1, change: list(1) },
+      { seq: 2, change: item(1) },
+    ]);
+    assert.equal(log.reads, 1);
+    assert.equal(pump.delivered, 2);
   });
 
-  it('delivers nothing when nothing was recorded', async () => {
+  it('skips subscribers that are not live yet', async () => {
     const log = new MemoryLog();
-    const { pump, delivered } = pumpOver(log);
-
-    await pump.poke();
-
-    assert.deepEqual(delivered, []);
-  });
-
-  it('shares one drain between pokes that arrive together and still sees late changes', async () => {
-    const log = new MemoryLog();
-    const { pump, delivered } = pumpOver(log);
+    const { socket, sub } = subscriber(0, { resuming: true, scope: watchAll });
+    const live = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub, live.sub]);
     log.append(list(1));
 
-    const first = pump.poke();
+    await pump.announce(1);
+
+    assert.deepEqual(socket.sent, []);
+    assert.equal(live.socket.sent.length, 1);
+  });
+
+  it('shares one drain between announcements that arrive together and still sees late changes', async () => {
+    const log = new MemoryLog();
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
+    log.append(list(1));
+
+    const first = pump.announce(1);
     log.append(list(2));
-    const second = pump.poke();
+    const second = pump.announce(2);
     await Promise.all([first, second]);
 
-    assert.deepEqual(delivered.flat(), [list(1), list(2)]);
+    assert.deepEqual(
+      socket.sent.map((message) => (message as { seq: number }).seq),
+      [1, 2],
+    );
     assert.ok(log.reads <= 3);
   });
 
   it('reads a large backlog in batches', async () => {
     const log = new MemoryLog();
-    const { pump, delivered } = pumpOver(log);
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
     log.append(...Array.from({ length: BATCH_SIZE * 2 + 1 }, (_, i) => list(i + 1)));
 
-    await pump.poke();
+    await pump.drain();
 
-    assert.deepEqual(
-      delivered.map((batch) => batch.length),
-      [BATCH_SIZE, BATCH_SIZE, 1],
-    );
+    assert.equal(socket.sent.length, BATCH_SIZE * 2 + 1);
+    assert.equal(log.reads, 3);
   });
 
-  it('reports a failed read and delivers the changes on the next poke', async () => {
+  it('reports a failed read and relays the changes on the next drain', async () => {
     const log = new MemoryLog();
-    const { pump, delivered } = pumpOver(log);
+    const { socket, sub } = subscriber(0, { scope: watchAll });
+    const { pump } = pumpOver(log, [sub]);
     log.append(list(1));
     log.failNextRead = true;
 
-    await assert.rejects(pump.poke(), /database unavailable/);
-    await pump.poke();
+    await assert.rejects(pump.announce(1), /database unavailable/);
+    await pump.drain();
 
-    assert.deepEqual(delivered, [[list(1)]]);
+    assert.deepEqual(socket.sent, [{ seq: 1, change: list(1) }]);
   });
 });

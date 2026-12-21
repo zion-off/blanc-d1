@@ -1,18 +1,23 @@
-import type { ChangeLog, RecordedChange } from '../domain/change.ts';
+import type { ChangeLog } from '../domain/change.ts';
+import { encode, type EncodedChange, type Subscriber } from './subscriber.ts';
 
 export const BATCH_SIZE = 500;
 
+// RelayPosition is how far the change log has got: known is the highest seq
+// a write announced, delivered the seq up to which every change was relayed
+// to the live subscribers.
+export type RelayPosition = { known: number; delivered: number };
+
 export interface Audience {
-  size(): number;
-  deliver(changes: readonly RecordedChange[]): void;
+  live(): Subscriber[];
 }
 
-const EVERYTHING = Number.MAX_SAFE_INTEGER;
-
+// ChangePump relays recorded changes to the live subscribers, one read of
+// the log per batch, shared by all of them.
 export class ChangePump {
   readonly #log: ChangeLog;
   readonly #audience: Audience;
-  #cursor = 0;
+  readonly #position: RelayPosition = { known: 0, delivered: 0 };
   #running: Promise<void> | null = null;
   #again = false;
 
@@ -21,12 +26,29 @@ export class ChangePump {
     this.#audience = audience;
   }
 
-  // cursor is the seq up to which every change was delivered.
-  get cursor(): number {
-    return this.#cursor;
+  get known(): number {
+    return this.#position.known;
   }
 
-  poke(): Promise<void> {
+  get delivered(): number {
+    return this.#position.delivered;
+  }
+
+  // announce learns that the log reached seq. Without live subscribers there
+  // is nobody to relay to, so it reads nothing.
+  announce(seq: number): Promise<void> {
+    this.#position.known = Math.max(this.#position.known, seq);
+    if (this.#audience.live().length === 0) {
+      this.#position.delivered = this.#position.known;
+      return Promise.resolve();
+    }
+    const relayed = seq === this.#position.delivered && seq === this.#position.known;
+    if (relayed && this.#running === null) return Promise.resolve();
+    return this.drain();
+  }
+
+  // drain relays everything recorded after what was delivered.
+  drain(): Promise<void> {
     if (this.#running !== null) {
       this.#again = true;
       return this.#running;
@@ -39,22 +61,25 @@ export class ChangePump {
   }
 
   async #drain(): Promise<void> {
-    let full = false;
+    let full: boolean;
     do {
       this.#again = false;
-      if (this.#audience.size() === 0) {
-        full = false;
-        await this.#log.discardThrough(EVERYTHING);
-        continue;
-      }
-      const batch = await this.#log.after(this.#cursor, BATCH_SIZE);
-      full = batch.length === BATCH_SIZE;
-      const last = batch.at(-1);
-      if (last === undefined) continue;
-      this.#audience.deliver(batch);
-      this.#cursor = last.seq;
-      await this.#log.discardThrough(last.seq);
-      console.debug('changes relayed', { count: batch.length, through: last.seq });
+      const window = await this.#log.read(this.#position.delivered, BATCH_SIZE);
+      full = window.changes.length === BATCH_SIZE;
+      this.#relay(encode(window.changes));
     } while (full || this.#again);
+  }
+
+  #relay(changes: readonly EncodedChange[]): void {
+    const last = changes.at(-1);
+    if (last === undefined) return;
+    for (const subscriber of this.#audience.live()) subscriber.deliver(changes);
+    this.#advance(last.seq);
+    console.debug('changes relayed', { count: changes.length, through: last.seq });
+  }
+
+  #advance(seq: number): void {
+    this.#position.delivered = seq;
+    this.#position.known = Math.max(this.#position.known, seq);
   }
 }

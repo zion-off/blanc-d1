@@ -1,5 +1,5 @@
 export interface ChangeAnnouncer {
-  announce(): Promise<void>;
+  announce(seq: number): Promise<void>;
 }
 
 export interface SubscriberGateway {
