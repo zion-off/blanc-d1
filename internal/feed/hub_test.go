@@ -22,6 +22,12 @@ type fakeConn struct {
 	closed   chan struct{}
 	once     sync.Once
 	gate     chan struct{}
+	// linger, when set, holds Close until it is closed, the way a
+	// WebSocket waits for the close handshake while reads still return
+	// the messages that arrive.
+	linger chan struct{}
+	// writeErr, when set, fails every write.
+	writeErr error
 }
 
 func newFakeConn() *fakeConn {
@@ -29,6 +35,11 @@ func newFakeConn() *fakeConn {
 }
 
 func (c *fakeConn) Read(ctx context.Context) ([]byte, error) {
+	select {
+	case payload := <-c.incoming:
+		return payload, nil
+	default:
+	}
 	select {
 	case payload := <-c.incoming:
 		return payload, nil
@@ -47,6 +58,9 @@ func (c *fakeConn) Write(ctx context.Context, payload []byte) error {
 			return ctx.Err()
 		}
 	}
+	if c.writeErr != nil {
+		return c.writeErr
+	}
 	select {
 	case <-c.closed:
 		return io.ErrClosedPipe
@@ -57,6 +71,9 @@ func (c *fakeConn) Write(ctx context.Context, payload []byte) error {
 }
 
 func (c *fakeConn) Close() error {
+	if c.linger != nil {
+		<-c.linger
+	}
 	c.once.Do(func() { close(c.closed) })
 	return nil
 }
@@ -537,6 +554,59 @@ func TestAWatchTheWorkerDoesNotConfirmResumesAfterTheLastSeqWithTheNewScope(t *t
 	if from := dialer.cursors[len(dialer.cursors)-1]; from != (feed.Cursor{Seq: 4, Known: true}) {
 		t.Errorf("resumed from %+v, want after seq 4", from)
 	}
+}
+
+// lastDial is the cursor of the latest connection to the Worker.
+func (d *fakeDialer) lastDial() feed.Cursor {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cursors[len(d.cursors)-1]
+}
+
+func TestAWatchTheWorkerDoesNotConfirmIgnoresWhatTheDroppedConnectionSendsWhileItCloses(t *testing.T) {
+	hub, dialer, rec := newHub(t)
+	hub.SetConfirmTimeout(100 * time.Millisecond)
+	conn := subscribe(t, hub, dialer, "sub-1")
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{1}})
+	conn.nextWrite(t)
+	conn.incoming <- changeAt(4, `{"entity":"item","op":"created","list_id":1,"ref":"4"}`)
+	rec.next(t)
+	conn.incoming <- []byte(confirmed)
+	conn.linger = make(chan struct{})
+
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{1, 2}})
+	conn.incoming <- []byte(`{"seq":5}`)
+	conn.incoming <- []byte(`{"seq":5,"watched":true}`)
+	close(conn.linger)
+
+	nextConn(t, dialer)
+	if from := dialer.lastDial(); from != (feed.Cursor{Seq: 4, Known: true}) {
+		t.Errorf("resumed from %+v, want after seq 4, the last change heard before the watch returned", from)
+	}
+}
+
+func TestAScopeThatCannotBeSentIgnoresWhatTheDroppedConnectionSendsWhileItCloses(t *testing.T) {
+	hub, dialer, rec := newHub(t)
+	conn := subscribe(t, hub, dialer, "sub-1")
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{1}})
+	conn.nextWrite(t)
+	conn.incoming <- changeAt(4, `{"entity":"item","op":"created","list_id":1,"ref":"4"}`)
+	rec.next(t)
+	conn.writeErr = errors.New("the connection broke")
+	conn.linger = make(chan struct{})
+
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{2}})
+	conn.incoming <- []byte(`{"seq":5}`)
+	close(conn.linger)
+
+	resumed := nextConn(t, dialer)
+	if from := dialer.lastDial(); from != (feed.Cursor{Seq: 4, Known: true}) {
+		t.Errorf("resumed from %+v, want after seq 4", from)
+	}
+	if got := resumed.nextWrite(t); len(got.ListIDs) != 1 || got.ListIDs[0] != 2 {
+		t.Errorf("scope sent on resuming = %+v", got)
+	}
+	rec.none(t)
 }
 
 func TestAScopeLargerThanTheWorkerAcceptsWatchesEverythingAndFiltersHere(t *testing.T) {

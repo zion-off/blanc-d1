@@ -163,8 +163,9 @@ func (s *subscription) detach(conn Conn) {
 	conn.Close()
 }
 
-// drop ends conn without waiting for it to close. When it is the
-// connection in use, the subscription then reconnects.
+// drop ends conn without waiting for it to close, and ignores whatever it
+// delivers meanwhile. When it is the connection in use, the subscription
+// then reconnects.
 func (s *subscription) drop(conn Conn) {
 	s.worker.disconnect(conn)
 	go conn.Close()
@@ -183,7 +184,14 @@ func (s *subscription) pump(conn Conn) {
 	}
 }
 
+// receive handles a message read on conn. A dropped connection can still
+// deliver messages while it closes, sent under a scope the Worker may since
+// have replaced. They are left for the next connection, which resumes after
+// the last message received on the connection in use and sends them again.
 func (s *subscription) receive(conn Conn, payload []byte) {
+	if !s.worker.follows(conn) {
+		return
+	}
 	msg, r, err := parseMessage(payload)
 	if err != nil {
 		s.log.Warn("unreadable message from the Worker; asking the host to reload", "error", err)
