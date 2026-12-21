@@ -52,6 +52,7 @@ describe('the Durable Object of the change feed', () => {
   });
 
   it('is the same in the Terraform that uploads the Worker', () => {
+    const previous = config.migrations.at(-2)!;
     const last = config.migrations.at(-1)!;
 
     assert.deepEqual(terraformStrings(/name = "FEED".*class_name = "[^"]*"/), [
@@ -59,6 +60,7 @@ describe('the Durable Object of the change feed', () => {
       'durable_object_namespace',
       feed!.class_name,
     ]);
+    assert.deepEqual(terraformStrings(/old_tag += "[^"]*"/), [previous.tag]);
     assert.deepEqual(terraformStrings(/new_tag += "[^"]*"/), [last.tag]);
     assert.deepEqual(terraformStrings(/deleted_classes += \[[^\]]*\]/), last.deleted_classes);
     assert.deepEqual(terraformStrings(/new_sqlite_classes += \[[^\]]*\]/), last.new_sqlite_classes);
