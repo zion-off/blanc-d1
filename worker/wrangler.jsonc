@@ -6,10 +6,16 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "blanc-d1", "migrations_dir": "migrations" },
   ],
-  "durable_objects": { "bindings": [{ "name": "FEED", "class_name": "ChangeFeed" }] },
+  "durable_objects": { "bindings": [{ "name": "FEED", "class_name": "ChangeRelay" }] },
   "ratelimits": [
     { "name": "RL_AUTH", "namespace_id": "6711", "simple": { "limit": 10, "period": 60 } },
   ],
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChangeFeed"] }],
+  // The change feed stores the last seq it relayed, so whenever the D1 database
+  // is recreated the class is deleted and the feed moves to a class with a new
+  // name and empty storage.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ChangeFeed"] },
+    { "tag": "v2", "deleted_classes": ["ChangeFeed"], "new_sqlite_classes": ["ChangeRelay"] },
+  ],
   "observability": { "enabled": true },
 }

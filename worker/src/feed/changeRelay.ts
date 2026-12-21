@@ -15,10 +15,10 @@ const POLICY_VIOLATION = 1008;
 const NORMAL_CLOSURE = 1000;
 const RETRY_DELAY_MS = 5_000;
 
-// ChangeFeed holds the WebSocket of every subscriber. A write announces the
+// ChangeRelay holds the WebSocket of every subscriber. A write announces the
 // seq it reached; the feed relays the changes to the live subscribers and
 // keeps them in the log for a while, trimming it from an alarm.
-export class ChangeFeed extends DurableObject<FeedEnv> {
+export class ChangeRelay extends DurableObject<FeedEnv> {
   readonly #log: D1ChangeLog;
   readonly #pump: ChangePump;
   readonly #catchingUp = new Set<WebSocket>();
