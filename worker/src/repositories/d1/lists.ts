@@ -3,7 +3,6 @@ import { foldCase } from '../../domain/fold.ts';
 import { sameInstant, sortableInstant } from '../../domain/instant.ts';
 import { z } from 'zod';
 import {
-  listRecordSchema,
   type List,
   type ListRepository,
   type ListSummary,
@@ -15,12 +14,13 @@ import {
 import type { Written } from '../../domain/written.ts';
 import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
 import { isUniqueViolation } from './constraints.ts';
+import { storedListSchema } from './listRecord.ts';
 import { queryAll, queryExisting, queryFirst, rowsOf } from './query.ts';
 import { commit } from './write.ts';
 
 const flag = z.number().transform((value) => value !== 0);
 
-const listRow = listRecordSchema.extend({
+const listRow = storedListSchema.extend({
   archived: flag,
   auto_archive: flag,
   auto_delete: flag,

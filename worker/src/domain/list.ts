@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { authorSchema, authorshipShape } from './authorship.ts';
 import { id, MAX_NAME_LENGTH, timestamp } from './fields.ts';
-import { trimmedInstant } from './instant.ts';
 import type { Written } from './written.ts';
 
 // listSchema is a list as a request sends it. The store keeps archived_at
@@ -18,8 +17,6 @@ export const listSchema = z.object({
   ...authorshipShape,
 });
 
-const keptInstant = z.string().transform(trimmedInstant);
-
 // listRecordSchema is a list as the store keeps and answers it, read
 // without the rules a request is checked against.
 export const listRecordSchema = z.object({
@@ -29,8 +26,8 @@ export const listRecordSchema = z.object({
   archived: z.boolean(),
   auto_archive: z.boolean(),
   auto_delete: z.boolean(),
-  archived_at: keptInstant.nullable(),
-  activity_at: keptInstant,
+  archived_at: z.string().nullable(),
+  activity_at: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
   created_by: z.string(),
