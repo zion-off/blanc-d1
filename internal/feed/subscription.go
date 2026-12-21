@@ -22,7 +22,7 @@ type subscription struct {
 	cancel context.CancelFunc
 
 	scopeDirty chan struct{}
-	worker     *workerScope
+	link       *workerLink
 	// wait is the delay before the next reconnect attempt.
 	wait time.Duration
 
@@ -37,7 +37,7 @@ func newSubscription(hub *Hub, id string) *subscription {
 		id:         id,
 		log:        hub.log.With("subscription_id", id),
 		scopeDirty: make(chan struct{}, 1),
-		worker:     newWorkerScope(),
+		link:       newWorkerLink(),
 	}
 	sub.ctx, sub.cancel = context.WithCancel(hub.ctx)
 	return sub
@@ -54,7 +54,7 @@ func (s *subscription) start(conn Conn) {
 // missed, so the scope is sent then even when it is empty.
 func (s *subscription) attach(conn Conn, from Cursor) {
 	s.mu.Lock()
-	s.worker.connect(conn, from)
+	s.link.connect(conn, from)
 	hasScope := s.scope.AllLists || len(s.scope.ListIDs) > 0
 	s.mu.Unlock()
 	if from.Known || hasScope {
@@ -85,12 +85,12 @@ func (s *subscription) watch(ctx context.Context, scope Scope) {
 // committed before this returns, and the Worker applies the latest scope
 // to everything after that.
 func (s *subscription) awaitConfirmation(ctx context.Context, scope Scope) {
-	conn := s.worker.current()
+	conn := s.link.current()
 	ctx, cancel := context.WithTimeout(ctx, s.hub.confirmTimeout)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
-	if s.worker.await(ctx, conn, scope) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if s.link.await(ctx, conn, scope) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return
 	}
 	s.log.Warn("the Worker did not confirm the scope in time; reconnecting", "after", s.hub.confirmTimeout)
@@ -120,7 +120,7 @@ func (s *subscription) sendScope() {
 	sent, _ := s.scope.forWorker()
 	// Recorded with the read of the scope, so a watch that replaces it
 	// meanwhile knows this one may take effect first.
-	conn := s.worker.send(sent)
+	conn := s.link.send(sent)
 	s.mu.Unlock()
 	if conn == nil {
 		return
@@ -159,7 +159,7 @@ func (s *subscription) run(conn Conn) {
 }
 
 func (s *subscription) detach(conn Conn) {
-	s.worker.disconnect(conn)
+	s.link.disconnect(conn)
 	conn.Close()
 }
 
@@ -167,7 +167,7 @@ func (s *subscription) detach(conn Conn) {
 // delivers meanwhile. When it is the connection in use, the subscription
 // then reconnects.
 func (s *subscription) drop(conn Conn) {
-	s.worker.disconnect(conn)
+	s.link.disconnect(conn)
 	go conn.Close()
 }
 
@@ -189,7 +189,7 @@ func (s *subscription) pump(conn Conn) {
 // have replaced. They are left for the next connection, which resumes after
 // the last message received on the connection in use and sends them again.
 func (s *subscription) receive(conn Conn, payload []byte) {
-	if s.worker.current() != conn {
+	if s.link.current() != conn {
 		return
 	}
 	msg, r, err := parseMessage(payload)
@@ -203,7 +203,7 @@ func (s *subscription) receive(conn Conn, payload []byte) {
 		s.log.Info("the Worker no longer has the changes this subscription missed; asking the host to reload")
 		s.emit(json.RawMessage(resyncChange))
 	case msg.Watched:
-		s.worker.confirm(conn)
+		s.link.confirm(conn)
 	case msg.Change != nil && s.wanted(r):
 		s.emit(msg.Change)
 	}

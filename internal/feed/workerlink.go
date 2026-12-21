@@ -5,10 +5,10 @@ import (
 	"sync"
 )
 
-// workerScope holds the connection in use and follows the scope the Worker
-// applies to it: the last one it confirmed, and the ones sent since, oldest
-// first, any of which it may apply by now.
-type workerScope struct {
+// workerLink holds the connection to the Worker in use and follows the scope
+// the Worker applies to it: the last one it confirmed, and the ones sent
+// since, oldest first, any of which it may apply by now.
+type workerLink struct {
 	mu        sync.Mutex
 	conn      Conn
 	confirmed Scope
@@ -16,14 +16,14 @@ type workerScope struct {
 	changed   chan struct{}
 }
 
-func newWorkerScope() *workerScope {
-	return &workerScope{changed: make(chan struct{})}
+func newWorkerLink() *workerLink {
+	return &workerLink{changed: make(chan struct{})}
 }
 
 // connect follows conn, dialled from cursor from. Until a scope arrives the
 // Worker sends a connection that starts from the present every list, and one
 // that resumes nothing.
-func (w *workerScope) connect(conn Conn, from Cursor) {
+func (w *workerLink) connect(conn Conn, from Cursor) {
 	applied := Scope{AllLists: !from.Known}
 	w.update(func() {
 		w.conn, w.confirmed, w.sent = conn, applied, nil
@@ -31,7 +31,7 @@ func (w *workerScope) connect(conn Conn, from Cursor) {
 }
 
 // disconnect stops following conn.
-func (w *workerScope) disconnect(conn Conn) {
+func (w *workerLink) disconnect(conn Conn) {
 	w.update(func() {
 		if conn == w.conn {
 			w.conn, w.confirmed, w.sent = nil, Scope{}, nil
@@ -40,7 +40,7 @@ func (w *workerScope) disconnect(conn Conn) {
 }
 
 // current returns the connection in use, or nil when there is none.
-func (w *workerScope) current() Conn {
+func (w *workerLink) current() Conn {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.conn
@@ -48,7 +48,7 @@ func (w *workerScope) current() Conn {
 
 // send records that scope is being sent on the connection in use, and
 // returns that connection, or nil when there is none.
-func (w *workerScope) send(scope Scope) Conn {
+func (w *workerLink) send(scope Scope) Conn {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.conn != nil {
@@ -58,7 +58,7 @@ func (w *workerScope) send(scope Scope) Conn {
 }
 
 // confirm records that the Worker confirmed the oldest scope sent on conn.
-func (w *workerScope) confirm(conn Conn) {
+func (w *workerLink) confirm(conn Conn) {
 	w.update(func() {
 		if conn == w.conn && len(w.sent) > 0 {
 			w.confirmed, w.sent = w.sent[0], w.sent[1:]
@@ -69,7 +69,7 @@ func (w *workerScope) confirm(conn Conn) {
 // await returns once the Worker applies a scope that covers scope on conn,
 // or when conn is no longer in use: the next connection resumes with the
 // latest scope. It reports false when ctx ended first.
-func (w *workerScope) await(ctx context.Context, conn Conn, scope Scope) bool {
+func (w *workerLink) await(ctx context.Context, conn Conn, scope Scope) bool {
 	for {
 		w.mu.Lock()
 		done := conn == nil || w.conn != conn || w.covers(scope)
@@ -88,7 +88,7 @@ func (w *workerScope) await(ctx context.Context, conn Conn, scope Scope) bool {
 
 // covers tells whether the Worker passes every item change scope does,
 // whichever of the scopes it was sent it applies by now.
-func (w *workerScope) covers(scope Scope) bool {
+func (w *workerLink) covers(scope Scope) bool {
 	if !w.confirmed.covers(scope) {
 		return false
 	}
@@ -100,7 +100,7 @@ func (w *workerScope) covers(scope Scope) bool {
 	return true
 }
 
-func (w *workerScope) update(change func()) {
+func (w *workerLink) update(change func()) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	change()

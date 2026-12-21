@@ -17,7 +17,7 @@ func (nopConn) Close() error                         { return nil }
 func lists(ids ...int64) Scope { return Scope{ListIDs: ids} }
 
 // settles tells whether await returns within a moment.
-func settles(w *workerScope, conn Conn, scope Scope) bool {
+func settles(w *workerLink, conn Conn, scope Scope) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	return w.await(ctx, conn, scope)
@@ -42,7 +42,7 @@ func TestScopeCovers(t *testing.T) {
 }
 
 func TestANewConnectionPassesEveryListAndAResumedOneNoneUntilAScopeIsConfirmed(t *testing.T) {
-	w := newWorkerScope()
+	w := newWorkerLink()
 	fresh, resumed := &nopConn{"fresh"}, &nopConn{"resumed"}
 
 	w.connect(fresh, Cursor{})
@@ -61,7 +61,7 @@ func TestANewConnectionPassesEveryListAndAResumedOneNoneUntilAScopeIsConfirmed(t
 }
 
 func TestAScopeIsCoveredOnlyWhenEveryScopeTheWorkerMayApplyCoversIt(t *testing.T) {
-	w := newWorkerScope()
+	w := newWorkerLink()
 	conn := &nopConn{"conn"}
 	w.connect(conn, Cursor{})
 	w.send(lists(1))
@@ -81,7 +81,7 @@ func TestAScopeIsCoveredOnlyWhenEveryScopeTheWorkerMayApplyCoversIt(t *testing.T
 }
 
 func TestAwaitEndsWhenItsConnectionIsNoLongerInUse(t *testing.T) {
-	w := newWorkerScope()
+	w := newWorkerLink()
 	old, next := &nopConn{"old"}, &nopConn{"next"}
 	w.connect(old, Cursor{Seq: 1, Known: true})
 	done := make(chan bool)
