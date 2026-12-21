@@ -5,9 +5,9 @@ import (
 	"sync"
 )
 
-// workerScope follows the scope the Worker applies to the connection in
-// use: the last one it confirmed, and the ones sent since, oldest first,
-// any of which it may apply by now.
+// workerScope holds the connection in use and follows the scope the Worker
+// applies to it: the last one it confirmed, and the ones sent since, oldest
+// first, any of which it may apply by now.
 type workerScope struct {
 	mu        sync.Mutex
 	conn      Conn
@@ -39,13 +39,22 @@ func (w *workerScope) disconnect(conn Conn) {
 	})
 }
 
-// send records that scope is being sent on conn.
-func (w *workerScope) send(conn Conn, scope Scope) {
+// current returns the connection in use, or nil when there is none.
+func (w *workerScope) current() Conn {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if conn == w.conn {
+	return w.conn
+}
+
+// send records that scope is being sent on the connection in use, and
+// returns that connection, or nil when there is none.
+func (w *workerScope) send(scope Scope) Conn {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.conn != nil {
 		w.sent = append(w.sent, scope)
 	}
+	return w.conn
 }
 
 // confirm records that the Worker confirmed the oldest scope sent on conn.

@@ -53,7 +53,7 @@ func TestANewConnectionPassesEveryListAndAResumedOneNoneUntilAScopeIsConfirmed(t
 	if settles(w, resumed, lists(1)) {
 		t.Error("a resumed connection passes a list before its scope is confirmed")
 	}
-	w.send(resumed, lists(1))
+	w.send(lists(1))
 	w.confirm(resumed)
 	if !settles(w, resumed, lists(1)) {
 		t.Error("a confirmed scope does not pass its list")
@@ -64,8 +64,8 @@ func TestAScopeIsCoveredOnlyWhenEveryScopeTheWorkerMayApplyCoversIt(t *testing.T
 	w := newWorkerScope()
 	conn := &nopConn{"conn"}
 	w.connect(conn, Cursor{})
-	w.send(conn, lists(1))
-	w.send(conn, lists(1, 2))
+	w.send(lists(1))
+	w.send(lists(1, 2))
 
 	if settles(w, conn, lists(2)) {
 		t.Error("covered while the Worker may still apply a scope without list 2")
@@ -87,7 +87,6 @@ func TestAwaitEndsWhenItsConnectionIsNoLongerInUse(t *testing.T) {
 	done := make(chan bool)
 	go func() { done <- w.await(context.Background(), old, lists(1)) }()
 
-	w.send(next, lists(1))
 	w.confirm(next)
 	w.connect(next, Cursor{Seq: 1, Known: true})
 

@@ -27,7 +27,6 @@ type subscription struct {
 	wait time.Duration
 
 	mu     sync.Mutex
-	conn   Conn
 	scope  Scope
 	cursor Cursor
 }
@@ -47,7 +46,7 @@ func newSubscription(hub *Hub, id string) *subscription {
 func (s *subscription) start(conn Conn) {
 	s.attach(conn, Cursor{})
 	go s.sendScopes()
-	go s.run()
+	go s.run(conn)
 }
 
 // attach starts using conn, which was dialled from cursor from. The Worker
@@ -55,7 +54,6 @@ func (s *subscription) start(conn Conn) {
 // missed, so the scope is sent then even when it is empty.
 func (s *subscription) attach(conn Conn, from Cursor) {
 	s.mu.Lock()
-	s.conn = conn
 	s.worker.connect(conn, from)
 	hasScope := s.scope.AllLists || len(s.scope.ListIDs) > 0
 	s.mu.Unlock()
@@ -87,9 +85,7 @@ func (s *subscription) watch(ctx context.Context, scope Scope) {
 // committed before this returns, and the Worker applies the latest scope
 // to everything after that.
 func (s *subscription) awaitConfirmation(ctx context.Context, scope Scope) {
-	s.mu.Lock()
-	conn := s.conn
-	s.mu.Unlock()
+	conn := s.worker.current()
 	ctx, cancel := context.WithTimeout(ctx, s.hub.confirmTimeout)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
@@ -121,13 +117,10 @@ func (s *subscription) sendScopes() {
 
 func (s *subscription) sendScope() {
 	s.mu.Lock()
-	conn := s.conn
 	sent, _ := s.scope.forWorker()
-	if conn != nil {
-		// Recorded with the read of the scope, so a watch that replaces
-		// it meanwhile knows this one may take effect first.
-		s.worker.send(conn, sent)
-	}
+	// Recorded with the read of the scope, so a watch that replaces it
+	// meanwhile knows this one may take effect first.
+	conn := s.worker.send(sent)
 	s.mu.Unlock()
 	if conn == nil {
 		return
@@ -153,30 +146,21 @@ func (s *subscription) wanted(r route) bool {
 	return r.inScope(s.scope)
 }
 
-func (s *subscription) run() {
+// run reads conn, and each connection that replaces it, until the
+// subscription ends.
+func (s *subscription) run(conn Conn) {
 	defer s.hub.wg.Done()
-	defer s.detach()
-	for {
+	for conn != nil {
 		connected := time.Now()
-		s.pump()
-		if s.ctx.Err() != nil {
-			return
-		}
-		if !s.reconnect(time.Since(connected)) {
-			return
-		}
+		s.pump(conn)
+		s.detach(conn)
+		conn = s.reconnect(time.Since(connected))
 	}
 }
 
-func (s *subscription) detach() {
-	s.mu.Lock()
-	conn := s.conn
-	s.conn = nil
-	s.mu.Unlock()
-	if conn != nil {
-		s.worker.disconnect(conn)
-		conn.Close()
-	}
+func (s *subscription) detach(conn Conn) {
+	s.worker.disconnect(conn)
+	conn.Close()
 }
 
 // drop ends conn without waiting for it to close. When it is the
@@ -186,10 +170,7 @@ func (s *subscription) drop(conn Conn) {
 	go conn.Close()
 }
 
-func (s *subscription) pump() {
-	s.mu.Lock()
-	conn := s.conn
-	s.mu.Unlock()
+func (s *subscription) pump(conn Conn) {
 	for {
 		payload, err := conn.Read(s.ctx)
 		if err != nil {
@@ -223,12 +204,15 @@ func (s *subscription) receive(conn Conn, payload []byte) {
 	s.mu.Unlock()
 }
 
-// reconnect dials until the feed answers. It tries at once after a
-// connection that held for a while, and backs off while connections keep
-// failing. A subscription that never learned where it was cannot resume, so
-// it asks the host to reload.
-func (s *subscription) reconnect(held time.Duration) bool {
-	s.detach()
+// reconnect dials until the feed answers, and returns the new connection,
+// or nil once the subscription ends. It tries at once after a connection
+// that held for a while, and backs off while connections keep failing. A
+// subscription that never learned where it was cannot resume, so it asks
+// the host to reload.
+func (s *subscription) reconnect(held time.Duration) Conn {
+	if s.ctx.Err() != nil {
+		return nil
+	}
 	if held >= s.hub.backoff.Initial {
 		s.wait = 0
 	}
@@ -239,7 +223,7 @@ func (s *subscription) reconnect(held time.Duration) bool {
 		if s.wait > 0 {
 			select {
 			case <-s.ctx.Done():
-				return false
+				return nil
 			case <-time.After(s.wait):
 			}
 		}
@@ -247,7 +231,7 @@ func (s *subscription) reconnect(held time.Duration) bool {
 		s.wait = s.hub.backoff.next(s.wait)
 		if err != nil {
 			if s.ctx.Err() != nil {
-				return false
+				return nil
 			}
 			s.log.Warn("change feed not reachable", "attempt", attempt, "retry_in", s.wait, "error", err)
 			continue
@@ -257,7 +241,7 @@ func (s *subscription) reconnect(held time.Duration) bool {
 		if !from.Known {
 			s.emit(json.RawMessage(resyncChange))
 		}
-		return true
+		return conn
 	}
 }
 
