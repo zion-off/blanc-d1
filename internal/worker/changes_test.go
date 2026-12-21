@@ -10,6 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/zion-off/blanc-d1/internal/feed"
 	"github.com/zion-off/blanc-d1/internal/worker"
 )
 
@@ -52,7 +53,7 @@ func TestDialOpensTheFeedWithTheTokenAndExchangesText(t *testing.T) {
 		}
 	}), token)
 
-	conn, err := client.Dial(context.Background())
+	conn, err := client.Dial(context.Background(), feed.Cursor{})
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}
@@ -77,10 +78,29 @@ func TestDialOpensTheFeedWithTheTokenAndExchangesText(t *testing.T) {
 	}
 }
 
+func TestDialResumesAfterAKnownCursorOnly(t *testing.T) {
+	queries := make(chan string, 2)
+	client := clientFor(t, feedServer(t, func(_ context.Context, _ *websocket.Conn, r *http.Request) {
+		queries <- r.URL.RawQuery
+	}), token)
+
+	for _, from := range []feed.Cursor{{}, {Seq: 42, Known: true}} {
+		conn, err := client.Dial(context.Background(), from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+	}
+
+	if first, second := <-queries, <-queries; first != "" || second != "after=42" {
+		t.Errorf("queries = %q, %q", first, second)
+	}
+}
+
 func TestDialReportsARejectedTokenAsAWorkerError(t *testing.T) {
 	client := clientFor(t, feedServer(t, nil), "ffffffffffffffffffffffffffffffff")
 
-	_, err := client.Dial(context.Background())
+	_, err := client.Dial(context.Background(), feed.Cursor{})
 
 	var remote *worker.Error
 	if !errors.As(err, &remote) || remote.Kind != "unauthorized" {
@@ -94,7 +114,7 @@ func TestDialFailsWhenTheWorkerIsUnreachable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := client.Dial(context.Background()); err == nil {
+	if _, err := client.Dial(context.Background(), feed.Cursor{}); err == nil {
 		t.Fatal("Dial succeeded against a closed port")
 	}
 }
@@ -103,7 +123,7 @@ func TestReadEndsWhenTheServerClosesTheFeed(t *testing.T) {
 	client := clientFor(t, feedServer(t, func(_ context.Context, conn *websocket.Conn, _ *http.Request) {
 		conn.Close(websocket.StatusGoingAway, "restarting")
 	}), token)
-	conn, err := client.Dial(context.Background())
+	conn, err := client.Dial(context.Background(), feed.Cursor{})
 	if err != nil {
 		t.Fatal(err)
 	}

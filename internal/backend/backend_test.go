@@ -69,7 +69,7 @@ type fakeRemote struct {
 	seedGate chan struct{}
 }
 
-func (f *fakeRemote) Dial(context.Context) (feed.Conn, error) {
+func (f *fakeRemote) Dial(context.Context, feed.Cursor) (feed.Conn, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.dialErr != nil {
