@@ -1,13 +1,53 @@
-import { foldStoredListNames } from './listNames.ts';
+// The run-time schema migrator of blanc-store-d1 0.3.0, copied from
+// worker/src/repositories/d1/{schema,migrations,listNames}.ts at 1a01c85 with
+// only the imports changed. Until a deploy replaces it, a 0.3.0 Worker runs
+// this on the first request of every new instance, so the tests run it
+// against the database the migrations leave.
 
-export type Migration = {
+import { z } from 'zod';
+import { foldCase } from '../../src/domain/fold.ts';
+
+
+const nameRow = z.object({ id: z.number(), name: z.string() });
+
+async function foldStoredListNames(db: D1Database): Promise<D1PreparedStatement[]> {
+  const { results } = await db.prepare('SELECT id, name FROM lists ORDER BY id').all();
+  const lists = z.array(nameRow).parse(results);
+  const claimed = new Set(lists.map((list) => foldCase(list.name)));
+  const kept = new Set<string>();
+
+  return lists.map((list) => {
+    let name = list.name;
+    let fold = foldCase(name);
+    if (kept.has(fold)) {
+      let copy = 2;
+      do {
+        name = `${list.name} (${copy++})`;
+        fold = foldCase(name);
+      } while (claimed.has(fold));
+      claimed.add(fold);
+      console.warn('list renamed: its name matched another list ignoring case', {
+        id: list.id,
+        from: list.name,
+        to: name,
+      });
+    }
+    kept.add(fold);
+    return db
+      .prepare('UPDATE lists SET name = ?, name_fold = ? WHERE id = ?')
+      .bind(name, fold, list.id);
+  });
+}
+
+
+type Migration = {
   id: number;
   statements: readonly string[];
   derive?: (db: D1Database) => Promise<D1PreparedStatement[]>;
 };
 
 // Two isolates can start together; the migrator accepts the loser's failed batch once the winner has recorded the migration.
-export const MIGRATIONS: readonly Migration[] = [
+const MIGRATIONS: readonly Migration[] = [
   {
     id: 1,
     statements: [
@@ -100,3 +140,61 @@ export const MIGRATIONS: readonly Migration[] = [
     ]),
   },
 ];
+
+
+const appliedRow = z.object({ id: z.number() });
+
+export class D1SchemaMigrator {
+  readonly #db: D1Database;
+  readonly #migrations: readonly Migration[];
+
+  constructor(db: D1Database, migrations: readonly Migration[] = MIGRATIONS) {
+    this.#db = db;
+    this.#migrations = migrations;
+  }
+
+  async ensure(): Promise<void> {
+    const [, applied] = await this.#db.batch([
+      this.#db.prepare('CREATE TABLE IF NOT EXISTS schema_migrations (id INTEGER PRIMARY KEY)'),
+      this.#db.prepare('SELECT id FROM schema_migrations'),
+    ]);
+    const done = new Set(
+      z
+        .array(appliedRow)
+        .parse(applied?.results)
+        .map((row) => row.id),
+    );
+    for (const migration of this.#migrations) {
+      if (done.has(migration.id)) continue;
+      await this.#apply(migration);
+    }
+  }
+
+  async #apply(migration: Migration): Promise<void> {
+    const derived = (await migration.derive?.(this.#db)) ?? [];
+    try {
+      await this.#db.batch([
+        ...migration.statements.map((sql) => this.#db.prepare(sql)),
+        ...derived,
+        this.#db
+          .prepare('INSERT OR IGNORE INTO schema_migrations (id) VALUES (?)')
+          .bind(migration.id),
+      ]);
+    } catch (error) {
+      if (await this.#isApplied(migration.id)) {
+        console.info('schema migration was applied by another isolate', { id: migration.id });
+        return;
+      }
+      throw error;
+    }
+    console.info('schema migration applied', { id: migration.id });
+  }
+
+  async #isApplied(id: number): Promise<boolean> {
+    const row = await this.#db
+      .prepare('SELECT id FROM schema_migrations WHERE id = ?')
+      .bind(id)
+      .first();
+    return row !== null;
+  }
+}
