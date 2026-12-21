@@ -276,8 +276,13 @@ func TestRetentionReadsDoNotWaitForTheSeedButSweepsAndRetentionChangesDo(t *test
 			t.Fatal(err)
 		}
 	}
-	if got := f.remote.methods(); got[0] != "retention.get" || got[1] != "statuses.seed" || len(got) != 4 {
-		t.Errorf("calls = %v, want retention.get, then the seed, then both writes", got)
+	got := f.remote.methods()
+	if len(got) == 4 {
+		slices.Sort(got[2:]) // the two writes run concurrently
+	}
+	want := []string{"retention.get", "statuses.seed", "lists.sweep", "retention.set"}
+	if !slices.Equal(got, want) {
+		t.Errorf("calls = %v, want %v, the writes in any order", got, want)
 	}
 }
 
