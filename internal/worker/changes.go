@@ -20,6 +20,12 @@ const (
 	pingInterval     = 30 * time.Second
 	pingTimeout      = 10 * time.Second
 	maxErrorBody     = 1024
+
+	// maxChangeMessage bounds one message of the change feed. The largest
+	// the Worker sends carries an item with every text field at its limit
+	// in the characters that take the most bytes in JSON, about 520 KB
+	// (worker/test/feed.test.ts checks the Worker stays under this bound).
+	maxChangeMessage = 1 << 20
 )
 
 // Dial opens the change feed. With a known cursor the Worker resumes after
@@ -44,6 +50,7 @@ func (c *Client) Dial(ctx context.Context, from feed.Cursor) (feed.Conn, error) 
 		}
 		return nil, fmt.Errorf("reach the Worker's change feed at %s: %w", c.host, err)
 	}
+	conn.SetReadLimit(maxChangeMessage)
 	return newSocket(conn, pingInterval, pingTimeout), nil
 }
 
