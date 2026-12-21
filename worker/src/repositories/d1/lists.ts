@@ -1,6 +1,6 @@
 import { alreadyExists, conflict, notFound } from '../../domain/errors.ts';
 import { foldCase } from '../../domain/fold.ts';
-import { sameInstant } from '../../domain/instant.ts';
+import { sameInstant, sortableInstant } from '../../domain/instant.ts';
 import { z } from 'zod';
 import {
   listRecordSchema,
@@ -18,7 +18,12 @@ import { commit } from './write.ts';
 
 const flag = z.number().transform((value) => value !== 0);
 
-const listRow = listRecordSchema.extend({ archived: flag, ...authorshipRow });
+const listRow = listRecordSchema.extend({
+  archived: flag,
+  auto_archive: flag,
+  auto_delete: flag,
+  ...authorshipRow,
+});
 
 const storedRow = z.object({ updated_at: z.string() });
 
@@ -28,11 +33,24 @@ const listSummaryRow = listRow.extend({
   closed: z.number(),
 });
 
-const COLUMNS = `id, name, assignee, archived, created_at, updated_at, ${AUTHORSHIP_COLUMNS}`;
+const COLUMN_NAMES = [
+  'id',
+  'name',
+  'assignee',
+  'archived',
+  'auto_archive',
+  'auto_delete',
+  'archived_at',
+  'activity_at',
+  'created_at',
+  'updated_at',
+  ...Object.keys(authorshipRow),
+];
+
+const COLUMNS = COLUMN_NAMES.join(', ');
 
 const SUMMARIES = `
-SELECT l.id, l.name, l.assignee, l.archived, l.created_at, l.updated_at,
-       l.created_by, l.updated_by, l.meta,
+SELECT ${COLUMN_NAMES.map((name) => `l.${name}`).join(', ')},
        COALESCE(SUM(s.category = 'open'), 0) AS open,
        COALESCE(SUM(s.category = 'active'), 0) AS active,
        COALESCE(SUM(s.category = 'closed'), 0) AS closed
@@ -52,14 +70,19 @@ export class D1ListRepository implements ListRepository {
   async create(list: NewList): Promise<Written<List>> {
     const statement = this.#db
       .prepare(
-        `INSERT INTO lists (name, name_fold, assignee, archived, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
+        `INSERT INTO lists (name, name_fold, assignee, archived, auto_archive, auto_delete,
+           archived_at, activity_at, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
       )
       .bind(
         list.name,
         foldCase(list.name),
         list.assignee,
         list.archived ? 1 : 0,
+        list.auto_archive ? 1 : 0,
+        list.auto_delete ? 1 : 0,
+        list.archived ? sortableInstant(list.updated_at) : null,
+        sortableInstant(list.created_at),
         list.created_at,
         list.updated_at,
         list.created_by,
@@ -137,18 +160,27 @@ export class D1ListRepository implements ListRepository {
   }
 
   // updateIf writes list if its stored updated_at is expected, and answers
-  // null otherwise.
+  // null otherwise. Archiving sets archived_at to the update's updated_at
+  // and unarchiving clears it; the update is activity in the list.
   async #updateIf(list: ListUpdate, expected: string): Promise<Written<List> | null> {
+    const updatedAt = sortableInstant(list.updated_at);
     const statement = this.#db
       .prepare(
-        `UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?, updated_at = ?,
-         updated_by = ?, meta = ? WHERE id = ? AND updated_at = ? RETURNING ${COLUMNS}`,
+        `UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?,
+         archived_at = CASE WHEN ? THEN COALESCE(archived_at, ?) END, auto_archive = ?,
+         auto_delete = ?, activity_at = MAX(activity_at, ?), updated_at = ?, updated_by = ?,
+         meta = ? WHERE id = ? AND updated_at = ? RETURNING ${COLUMNS}`,
       )
       .bind(
         list.name,
         foldCase(list.name),
         list.assignee,
         list.archived ? 1 : 0,
+        list.archived ? 1 : 0,
+        updatedAt,
+        list.auto_archive ? 1 : 0,
+        list.auto_delete ? 1 : 0,
+        updatedAt,
         list.updated_at,
         list.updated_by,
         serializeMeta(list.meta),

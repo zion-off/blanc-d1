@@ -17,6 +17,10 @@ describe('lists', () => {
       name: 'Work',
       assignee: 'zion',
       archived: false,
+      auto_archive: true,
+      auto_delete: true,
+      archived_at: null,
+      activity_at: TIME,
       created_at: TIME,
       updated_at: TIME,
       created_by: 'alice',
@@ -99,6 +103,8 @@ describe('lists', () => {
       name: 'Office',
       assignee: 'sam',
       archived: true,
+      archived_at: updatedAt,
+      activity_at: updatedAt,
       updated_at: updatedAt,
     });
     assert.equal((await h.call('lists.update', listUpdate(list, { id: 99 }))).status, 404);

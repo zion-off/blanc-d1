@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DomainError } from '../src/domain/errors.ts';
-import { latest, microsecondAfter } from '../src/domain/instant.ts';
+import {
+  latest,
+  microsecondAfter,
+  sortableInstant,
+  trimmedInstant,
+} from '../src/domain/instant.ts';
 import type { ItemUpdate } from '../src/domain/item.ts';
 import { planCreate, planUpdates, type Snapshot, type StoredItem } from '../src/domain/itemPlan.ts';
 
@@ -107,5 +112,24 @@ describe('microsecondAfter', () => {
       '2026-01-01T00:00:01.000000999Z',
     );
     assert.equal(microsecondAfter('2026-01-01T00:00:00.123Z'), '2026-01-01T00:00:00.123001Z');
+  });
+});
+
+describe('sortableInstant', () => {
+  it('writes nine fraction digits, so that text order is time order', () => {
+    const instants = ['2026-01-01T00:00:00.5Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00.123Z'];
+
+    const sortable = instants.map(sortableInstant);
+
+    assert.deepEqual(sortable, [
+      '2026-01-01T00:00:00.500000000Z',
+      '2026-01-01T00:00:00.000000000Z',
+      '2026-01-01T00:00:00.123000000Z',
+    ]);
+    assert.deepEqual([...sortable].sort().map(trimmedInstant), [
+      '2026-01-01T00:00:00Z',
+      '2026-01-01T00:00:00.123Z',
+      '2026-01-01T00:00:00.5Z',
+    ]);
   });
 });
