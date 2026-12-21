@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { OnceSchemaMigrator, type SchemaMigrator } from '../src/domain/migrator.ts';
 import { MIGRATIONS } from '../src/repositories/d1/migrations.ts';
 import { D1SchemaMigrator } from '../src/repositories/d1/schema.ts';
 import { migrate } from './support/migrations.ts';
@@ -223,43 +222,6 @@ describe('migration of lists stored before names were folded', () => {
         { name: 'plain', name_fold: 'PLAIN' },
       ],
     );
-  });
-});
-
-describe('OnceSchemaMigrator', () => {
-  class Flaky implements SchemaMigrator {
-    runs = 0;
-    failures: number;
-
-    constructor(failures: number) {
-      this.failures = failures;
-    }
-
-    async ensure(): Promise<void> {
-      this.runs++;
-      if (this.failures-- > 0) throw new Error('database unavailable');
-    }
-  }
-
-  it('runs the migration once for any number of callers', async () => {
-    const inner = new Flaky(0);
-    const once = new OnceSchemaMigrator(inner);
-
-    await Promise.all([once.ensure(), once.ensure(), once.ensure()]);
-    await once.ensure();
-
-    assert.equal(inner.runs, 1);
-  });
-
-  it('tries again after a failure instead of remembering it', async () => {
-    const inner = new Flaky(1);
-    const once = new OnceSchemaMigrator(inner);
-
-    await assert.rejects(once.ensure(), /database unavailable/);
-    await once.ensure();
-    await once.ensure();
-
-    assert.equal(inner.runs, 2);
   });
 });
 

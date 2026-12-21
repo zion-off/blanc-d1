@@ -15,11 +15,6 @@ export function withContainer(
   };
 }
 
-export const withSchema: MiddlewareHandler<AppEnv> = async (c, next) => {
-  await c.get('container').schema.ensure();
-  await next();
-};
-
 async function refusal(c: Context<AppEnv>, reason: string): Promise<HttpError> {
   const client = c.req.header('CF-Connecting-IP') ?? 'unknown';
   const allowed = await c.get('container').authFailures.allow(`auth:${client}`);

@@ -3,7 +3,6 @@ import { invalid } from '../../domain/errors.ts';
 import type { AppEnv } from '../env.ts';
 import { unknownMethod } from '../errors.ts';
 import { announceInBackground } from '../announce.ts';
-import { withSchema } from '../middleware.ts';
 import type { Method } from './method.ts';
 
 async function readBody(request: Request): Promise<unknown> {
@@ -18,7 +17,7 @@ async function readBody(request: Request): Promise<unknown> {
 
 export function rpcRoutes(methods: readonly Method[]): Hono<AppEnv> {
   const byName = new Map(methods.map((method) => [method.name, method]));
-  return new Hono<AppEnv>().use(withSchema).post('/:method', async (c) => {
+  return new Hono<AppEnv>().post('/:method', async (c) => {
     const name = c.req.param('method');
     const method = byName.get(name);
     if (method === undefined) throw unknownMethod(name);

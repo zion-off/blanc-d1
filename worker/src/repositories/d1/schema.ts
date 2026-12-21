@@ -1,10 +1,9 @@
 import { z } from 'zod';
-import type { SchemaMigrator } from '../../domain/migrator.ts';
 import { MIGRATIONS, type Migration } from './migrations.ts';
 
 const appliedRow = z.object({ id: z.number() });
 
-export class D1SchemaMigrator implements SchemaMigrator {
+export class D1SchemaMigrator {
   readonly #db: D1Database;
   readonly #migrations: readonly Migration[];
 
