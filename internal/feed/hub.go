@@ -9,7 +9,13 @@ import (
 	"time"
 )
 
-const writeTimeout = 5 * time.Second
+const (
+	writeTimeout = 5 * time.Second
+	// confirmTimeout bounds how long a watch waits for the Worker to
+	// confirm its scope before it reconnects, which applies the scope to
+	// every change after the last one heard.
+	confirmTimeout = 2 * time.Second
+)
 
 var (
 	ErrDuplicate = errors.New("subscription id already in use")
@@ -97,13 +103,15 @@ func (h *Hub) dial(ctx context.Context) (Conn, error) {
 	return h.dialer.Dial(ctx, Cursor{})
 }
 
-func (h *Hub) Watch(id string, scope Scope) {
+// Watch replaces the scope of subscription id. It returns once the scope
+// decides every change committed after it, or when ctx ends.
+func (h *Hub) Watch(ctx context.Context, id string, scope Scope) {
 	sub := h.find(id)
 	if sub == nil {
 		h.log.Debug("ignoring a watch for an unknown subscription", "subscription_id", id)
 		return
 	}
-	sub.watch(scope)
+	sub.watch(ctx, scope)
 }
 
 func (h *Hub) Unsubscribe(id string) error {
