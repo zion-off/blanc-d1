@@ -215,3 +215,25 @@ func TestAChangeInAWatchedListReachesTheHost(t *testing.T) {
 		t.Errorf("event = %s, want %s", got, want)
 	}
 }
+
+func TestAChangeAfterAReadThatFollowedAWiderWatchIsDelivered(t *testing.T) {
+	worker := &modelWorker{scopeDelay: 50 * time.Millisecond, applied: make(chan feed.Scope, 4)}
+	h := serve(t, worker)
+	h.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":` + initParams + `}`)
+	h.awaitReply("1")
+	h.send(`{"jsonrpc":"2.0","id":2,"method":"changes.subscribe","params":{"subscription_id":"s"}}`)
+	h.awaitReply("2")
+	h.send(`{"jsonrpc":"2.0","method":"changes.watch","params":{"subscription_id":"s","scope":{"all_lists":false,"list_ids":[1]}}}`)
+	<-worker.applied
+
+	h.send(
+		`{"jsonrpc":"2.0","method":"changes.watch","params":{"subscription_id":"s","scope":{"all_lists":false,"list_ids":[2]}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"lists.get","params":{"id":2}}`,
+	)
+	h.awaitReply("3")
+	worker.commit(2)
+
+	if got, want := h.awaitEvent(), `{"subscription_id":"s","change":{"entity":"item","op":"created","list_id":2,"ref":"1"}}`; got != want {
+		t.Errorf("event = %s, want %s", got, want)
+	}
+}

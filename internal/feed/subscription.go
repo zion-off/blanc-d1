@@ -3,6 +3,7 @@ package feed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ type subscription struct {
 	cancel context.CancelFunc
 
 	scopeDirty chan struct{}
+	worker     *workerScope
 	// wait is the delay before the next reconnect attempt.
 	wait time.Duration
 
@@ -36,6 +38,7 @@ func newSubscription(hub *Hub, id string) *subscription {
 		id:         id,
 		log:        hub.log.With("subscription_id", id),
 		scopeDirty: make(chan struct{}, 1),
+		worker:     newWorkerScope(),
 	}
 	sub.ctx, sub.cancel = context.WithCancel(hub.ctx)
 	return sub
@@ -53,6 +56,7 @@ func (s *subscription) start(conn Conn) {
 func (s *subscription) attach(conn Conn, from Cursor) {
 	s.mu.Lock()
 	s.conn = conn
+	s.worker.connect(conn, from)
 	hasScope := s.scope.AllLists || len(s.scope.ListIDs) > 0
 	s.mu.Unlock()
 	if from.Known || hasScope {
@@ -62,9 +66,11 @@ func (s *subscription) attach(conn Conn, from Cursor) {
 
 // watch replaces the scope. It applies here at once, to every change
 // received after it, and is sent to the Worker so it stops sending the
-// changes the scope leaves out.
-func (s *subscription) watch(scope Scope) {
-	_, widened := scope.forWorker()
+// changes the scope leaves out. When the Worker may not pass every change
+// the scope does, watch waits for it to confirm the scope, so that the
+// scope decides every change committed after watch returns.
+func (s *subscription) watch(ctx context.Context, scope Scope) {
+	sent, widened := scope.forWorker()
 	s.mu.Lock()
 	s.scope = Scope{AllLists: scope.AllLists, ListIDs: append([]int64(nil), scope.ListIDs...)}
 	s.mu.Unlock()
@@ -72,6 +78,27 @@ func (s *subscription) watch(scope Scope) {
 		s.log.Warn("watching more lists than the Worker accepts; watching all and filtering here", "lists", len(scope.ListIDs))
 	}
 	s.markScopeDirty()
+	s.awaitConfirmation(ctx, sent)
+}
+
+// awaitConfirmation waits until the Worker applies a scope that covers
+// scope. When it does not confirm in time, the connection is dropped: the
+// subscription resumes after the last change it heard, all of which were
+// committed before this returns, and the Worker applies the latest scope
+// to everything after that.
+func (s *subscription) awaitConfirmation(ctx context.Context, scope Scope) {
+	s.mu.Lock()
+	conn := s.conn
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, confirmTimeout)
+	defer cancel()
+	stop := context.AfterFunc(s.ctx, cancel)
+	defer stop()
+	if s.worker.await(ctx, conn, scope) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	s.log.Warn("the Worker did not confirm the scope in time; reconnecting", "after", confirmTimeout)
+	s.drop(conn)
 }
 
 func (s *subscription) markScopeDirty() {
@@ -96,6 +123,11 @@ func (s *subscription) sendScope() {
 	s.mu.Lock()
 	conn := s.conn
 	sent, _ := s.scope.forWorker()
+	if conn != nil {
+		// Recorded with the read of the scope, so a watch that replaces
+		// it meanwhile knows this one may take effect first.
+		s.worker.send(conn, sent)
+	}
 	s.mu.Unlock()
 	if conn == nil {
 		return
@@ -108,7 +140,8 @@ func (s *subscription) sendScope() {
 	ctx, cancel := context.WithTimeout(s.ctx, writeTimeout)
 	defer cancel()
 	if err := conn.Write(ctx, payload); err != nil {
-		s.log.Warn("scope not sent; it is sent again after reconnecting", "error", err)
+		s.log.Warn("scope not sent; reconnecting to send it again", "error", err)
+		s.drop(conn)
 		return
 	}
 	s.log.Debug("scope sent", "all_lists", sent.AllLists, "list_ids", len(sent.ListIDs))
@@ -141,8 +174,16 @@ func (s *subscription) detach() {
 	s.conn = nil
 	s.mu.Unlock()
 	if conn != nil {
+		s.worker.disconnect(conn)
 		conn.Close()
 	}
+}
+
+// drop ends conn without waiting for it to close. When it is the
+// connection in use, the subscription then reconnects.
+func (s *subscription) drop(conn Conn) {
+	s.worker.disconnect(conn)
+	go conn.Close()
 }
 
 func (s *subscription) pump() {
@@ -157,11 +198,11 @@ func (s *subscription) pump() {
 			}
 			return
 		}
-		s.receive(payload)
+		s.receive(conn, payload)
 	}
 }
 
-func (s *subscription) receive(payload []byte) {
+func (s *subscription) receive(conn Conn, payload []byte) {
 	msg, r, err := parseMessage(payload)
 	if err != nil {
 		s.log.Warn("unreadable message from the Worker; asking the host to reload", "error", err)
@@ -172,6 +213,8 @@ func (s *subscription) receive(payload []byte) {
 	case msg.Resync:
 		s.log.Info("the Worker no longer has the changes this subscription missed; asking the host to reload")
 		s.emit(json.RawMessage(resyncChange))
+	case msg.Watched:
+		s.worker.confirm(conn)
 	case msg.Change != nil && s.wanted(r):
 		s.emit(msg.Change)
 	}

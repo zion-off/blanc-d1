@@ -203,7 +203,7 @@ func (c *fakeConn) nextWrite(t *testing.T) feed.Scope {
 func TestChangesFromTheWorkerReachBlancWithTheSubscriptionIDAndTheirRecords(t *testing.T) {
 	hub, dialer, rec := newHub(t)
 	conn := subscribe(t, hub, dialer, "sub-1")
-	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{3}})
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{3}})
 
 	conn.incoming <- changeAt(1, `{"entity":"item","op":"created","list_id":3,"ref":"9","item":{"id":9,"title":"x"}}`)
 
@@ -248,7 +248,7 @@ func TestAWatchSendsTheScopeToTheWorker(t *testing.T) {
 	hub, dialer, _ := newHub(t)
 	conn := subscribe(t, hub, dialer, "sub-1")
 
-	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{4, 5}})
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{4, 5}})
 
 	if got := conn.nextWrite(t); got.AllLists || len(got.ListIDs) != 2 || got.ListIDs[0] != 4 {
 		t.Errorf("scope = %+v", got)
@@ -259,7 +259,7 @@ func TestAScopeWithoutListsIsSentAsAnEmptyArray(t *testing.T) {
 	hub, dialer, _ := newHub(t)
 	conn := subscribe(t, hub, dialer, "sub-1")
 
-	hub.Watch("sub-1", feed.Scope{AllLists: true})
+	hub.Watch(context.Background(), "sub-1", feed.Scope{AllLists: true})
 
 	if got := string(conn.nextRaw(t)); got != `{"all_lists":true,"list_ids":[]}` {
 		t.Errorf("scope sent = %s", got)
@@ -269,7 +269,7 @@ func TestAScopeWithoutListsIsSentAsAnEmptyArray(t *testing.T) {
 func TestAWatchForAnUnknownSubscriptionIsIgnored(t *testing.T) {
 	hub, _, _ := newHub(t)
 
-	hub.Watch("nobody", feed.Scope{AllLists: true})
+	hub.Watch(context.Background(), "nobody", feed.Scope{AllLists: true})
 }
 
 func TestADuplicateIDIsRefusedAndKeepsTheFirstSubscription(t *testing.T) {
@@ -299,7 +299,7 @@ func TestAFailedConnectionFreesTheID(t *testing.T) {
 func TestALostConnectionResumesAfterTheLastSeqWithItsScopeAndNoResync(t *testing.T) {
 	hub, dialer, rec := newHub(t)
 	first := subscribe(t, hub, dialer, "sub-1")
-	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{7}})
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{7}})
 	first.nextWrite(t)
 	first.incoming <- []byte(`{"seq":3}`)
 	first.incoming <- changeAt(5, `{"entity":"list","op":"created","list_id":2,"ref":"2"}`)
@@ -423,13 +423,104 @@ func TestAnItemChangeOutsideTheLatestScopeIsDroppedHereWhateverTheWorkerSent(t *
 	conn.incoming <- changeAt(1, `{"entity":"item","op":"created","list_id":1,"ref":"1"}`)
 	rec.none(t)
 
-	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{1, 2}})
-	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{1}})
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{1, 2}})
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{1}})
 	conn.incoming <- changeAt(2, `{"entity":"item","op":"created","list_id":2,"ref":"2"}`)
 	conn.incoming <- changeAt(3, `{"entity":"item","op":"created","list_id":1,"ref":"3"}`)
 
 	if got := rec.next(t); got.Change.Ref != "3" {
 		t.Errorf("event = %+v, want only the change in the watched list", got)
+	}
+}
+
+// watchReturns runs a watch and tells when it returns.
+func watchReturns(hub *feed.Hub, scope feed.Scope) <-chan struct{} {
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		hub.Watch(context.Background(), "sub-1", scope)
+	}()
+	return returned
+}
+
+func returnsSoon(returned <-chan struct{}) bool {
+	select {
+	case <-returned:
+		return true
+	case <-time.After(50 * time.Millisecond):
+		return false
+	}
+}
+
+const confirmed = `{"seq":4,"watched":true}`
+
+func TestAWatchWiderThanTheScopeTheWorkerConfirmedReturnsOnceItConfirmsTheNewOne(t *testing.T) {
+	hub, dialer, _ := newHub(t)
+	conn := subscribe(t, hub, dialer, "sub-1")
+	if !returnsSoon(watchReturns(hub, feed.Scope{ListIDs: []int64{1, 2}})) {
+		t.Fatal("a watch on a new connection, which hears every list, waited")
+	}
+	conn.nextWrite(t)
+	conn.incoming <- []byte(confirmed)
+	if !returnsSoon(watchReturns(hub, feed.Scope{ListIDs: []int64{1}})) {
+		t.Fatal("a narrower watch waited")
+	}
+	conn.nextWrite(t)
+
+	returned := watchReturns(hub, feed.Scope{ListIDs: []int64{1, 3}})
+
+	if returnsSoon(returned) {
+		t.Fatal("a wider watch returned before the Worker confirmed it")
+	}
+	conn.nextWrite(t)
+	conn.incoming <- []byte(confirmed)
+	if returnsSoon(returned) {
+		t.Fatal("a wider watch returned when the Worker confirmed an older scope")
+	}
+	conn.incoming <- []byte(confirmed)
+	if !returnsSoon(returned) {
+		t.Fatal("the watch did not return once the Worker confirmed it")
+	}
+}
+
+func TestAWatchStopsWaitingWhenTheConnectionDropsAndTheScopeIsSentOnResuming(t *testing.T) {
+	hub, dialer, _ := newHub(t)
+	conn := subscribe(t, hub, dialer, "sub-1")
+	conn.incoming <- []byte(`{"seq":4}`)
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{1}})
+	conn.nextWrite(t)
+	conn.incoming <- []byte(confirmed)
+
+	returned := watchReturns(hub, feed.Scope{ListIDs: []int64{2}})
+	conn.nextWrite(t)
+	conn.drop()
+
+	if !returnsSoon(returned) {
+		t.Fatal("the watch kept waiting after the connection dropped")
+	}
+	if got := nextConn(t, dialer).nextWrite(t); len(got.ListIDs) != 1 || got.ListIDs[0] != 2 {
+		t.Errorf("scope sent on resuming = %+v", got)
+	}
+}
+
+func TestAWatchTheWorkerDoesNotConfirmResumesAfterTheLastSeqWithTheNewScope(t *testing.T) {
+	hub, dialer, _ := newHub(t)
+	conn := subscribe(t, hub, dialer, "sub-1")
+	conn.incoming <- []byte(`{"seq":4}`)
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{1}})
+	conn.nextWrite(t)
+	conn.incoming <- []byte(confirmed)
+
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{2}})
+
+	resumed := nextConn(t, dialer)
+	if got := resumed.nextWrite(t); len(got.ListIDs) != 1 || got.ListIDs[0] != 2 {
+		t.Errorf("scope sent on resuming = %+v", got)
+	}
+	dialer.mu.Lock()
+	defer dialer.mu.Unlock()
+	if from := dialer.cursors[len(dialer.cursors)-1]; from != (feed.Cursor{Seq: 4, Known: true}) {
+		t.Errorf("resumed from %+v, want after seq 4", from)
 	}
 }
 
@@ -441,7 +532,7 @@ func TestAScopeLargerThanTheWorkerAcceptsWatchesEverythingAndFiltersHere(t *test
 		ids[i] = int64(i + 1)
 	}
 
-	hub.Watch("sub-1", feed.Scope{ListIDs: ids})
+	hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: ids})
 
 	if got := conn.nextWrite(t); !got.AllLists {
 		t.Fatalf("scope sent = %+v, want all lists", got)
@@ -473,23 +564,31 @@ func TestCloseStopsEverySubscriptionAndRefusesNewOnes(t *testing.T) {
 	}
 }
 
-func TestAWatchNeverWaitsForTheConnectionAndTheLastScopeWins(t *testing.T) {
+func TestAStuckConnectionHoldsAWatchNoLongerThanTheConfirmationTimeoutAndTheLastScopeWins(t *testing.T) {
 	hub, dialer, _ := newHub(t)
 	dialer.gate = make(chan struct{})
 	conn := subscribe(t, hub, dialer, "sub-1")
 
 	started := time.Now()
 	for i := int64(1); i <= 5; i++ {
-		hub.Watch("sub-1", feed.Scope{ListIDs: []int64{i}})
+		hub.Watch(context.Background(), "sub-1", feed.Scope{ListIDs: []int64{i}})
 	}
-	if took := time.Since(started); took > time.Second {
+	if took := time.Since(started); took > 3*time.Second {
 		t.Fatalf("five watches took %v while the connection was stuck", took)
 	}
 
 	close(dialer.gate)
-	var last feed.Scope
-	for last.ListIDs == nil || last.ListIDs[0] != 5 {
-		last = conn.nextWrite(t)
+	deadline := time.After(wait)
+	for {
+		select {
+		case payload := <-conn.written:
+			if string(payload) == `{"all_lists":false,"list_ids":[5]}` {
+				return
+			}
+		case conn = <-dialer.conns:
+		case <-deadline:
+			t.Fatal("the last scope was not sent")
+		}
 	}
 }
 

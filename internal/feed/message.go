@@ -13,12 +13,13 @@ type Cursor struct {
 }
 
 // message is what the Worker sends on the change feed: a change with its
-// seq, a resync with the seq it resumes from, or only a seq, which tells a
-// new subscription where it starts.
+// seq, a resync with the seq it resumes from, the confirmation of a scope,
+// or only a seq, which tells where the subscription got to.
 type message struct {
-	Seq    *int64          `json:"seq"`
-	Change json.RawMessage `json:"change"`
-	Resync bool            `json:"resync"`
+	Seq     *int64          `json:"seq"`
+	Change  json.RawMessage `json:"change"`
+	Resync  bool            `json:"resync"`
+	Watched bool            `json:"watched"`
 }
 
 // resyncChange is the change that asks blanc to reload everything.

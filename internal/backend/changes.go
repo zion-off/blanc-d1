@@ -48,7 +48,7 @@ func (b *Backend) unsubscribe(hub *feed.Hub, raw json.RawMessage) (json.RawMessa
 	return nil, nil
 }
 
-func (b *Backend) HandleNotification(_ context.Context, method string, raw json.RawMessage) {
+func (b *Backend) HandleNotification(ctx context.Context, method string, raw json.RawMessage) {
 	if method != methodWatch {
 		b.log.Debug("ignoring an unknown notification", "method", method)
 		return
@@ -63,5 +63,5 @@ func (b *Backend) HandleNotification(_ context.Context, method string, raw json.
 		b.log.Warn("ignoring an unreadable watch", "error", err)
 		return
 	}
-	conn.hub.Watch(params.SubscriptionID, params.Scope)
+	conn.hub.Watch(ctx, params.SubscriptionID, params.Scope)
 }
