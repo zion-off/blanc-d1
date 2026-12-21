@@ -1,6 +1,7 @@
 package worker_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -133,5 +134,32 @@ func TestReadEndsWhenTheServerClosesTheFeed(t *testing.T) {
 	defer cancel()
 	if _, err := conn.Read(ctx); err == nil {
 		t.Fatal("Read succeeded after the server closed the feed")
+	}
+}
+
+// A change carrying an item with every text field at its limit is about
+// 520 KB of JSON, far over the 32 KiB a WebSocket reader takes by default.
+// This one is larger still.
+func TestReadTakesAChangeCarryingTheLargestItemTheWorkerStores(t *testing.T) {
+	large := append([]byte(`{"seq":1,"change":{"item":{"notes":"`), bytes.Repeat([]byte(`\u0001`), 100_000)...)
+	large = append(large, `"}}}`...)
+	client := clientFor(t, feedServer(t, func(ctx context.Context, conn *websocket.Conn, _ *http.Request) {
+		conn.Write(ctx, websocket.MessageText, large)
+		conn.Read(ctx)
+	}), token)
+	conn, err := client.Dial(context.Background(), feed.Cursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("Read a %d-byte change: %v", len(large), err)
+	}
+	if !bytes.Equal(got, large) {
+		t.Errorf("Read returned %d bytes, want the %d sent", len(got), len(large))
 	}
 }
