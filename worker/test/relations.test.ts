@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { createHarness, itemParams, listParams, type Harness } from './support/harness.ts';
+import { createHarness, listParams, newItem, type Harness } from './support/harness.ts';
 
 describe('relations between lists, items and statuses', () => {
   let h: Harness;
@@ -21,10 +21,15 @@ describe('relations between lists, items and statuses', () => {
   it('summarises every list, including empty and archived ones, by status category', async () => {
     const { list: work } = await h.ok('lists.create', listParams('Work'));
     const { list: empty } = await h.ok('lists.create', listParams('Empty', { archived: true }));
-    await h.ok('items.create', itemParams(work.id, 'a', { status: 'todo', rank: 'a0' }));
-    await h.ok('items.create', itemParams(work.id, 'b', { status: 'todo', rank: 'a1' }));
-    await h.ok('items.create', itemParams(work.id, 'c', { status: 'in-progress', rank: 'a2' }));
-    await h.ok('items.create', itemParams(work.id, 'd', { status: 'done', rank: 'a3' }));
+    await h.ok('items.create', {
+      list_id: work.id,
+      items: [
+        newItem('a', { status: 'todo' }),
+        newItem('b', { status: 'todo' }),
+        newItem('c', { status: 'in-progress' }),
+        newItem('d', { status: 'done' }),
+      ],
+    });
 
     const { lists } = await h.ok('lists.summaries');
 

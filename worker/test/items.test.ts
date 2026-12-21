@@ -7,6 +7,7 @@ import {
   itemUpdate,
   listParams,
   listUpdate,
+  newItem,
   TIME,
 } from './support/harness.ts';
 
@@ -24,46 +25,127 @@ describe('items', () => {
   });
 
   describe('items.create', () => {
-    it('assigns an id and returns the stored item', async () => {
-      const { item } = await h.ok('items.create', itemParams(listId, 'write', { notes: 'draft' }));
+    it('assigns an id and a rank and returns the stored item', async () => {
+      const reply = await h.ok('items.create', itemParams(listId, 'write', { notes: 'draft' }));
 
-      assert.deepEqual(item, {
-        id: 1,
-        list_id: listId,
-        title: 'write',
-        notes: 'draft',
-        status: 'todo',
-        assignee: '',
-        rank: 'a0',
-        created_at: TIME,
-        updated_at: TIME,
-        created_by: 'alice',
-        updated_by: 'alice',
-        meta: {},
+      assert.deepEqual(reply, {
+        items: [
+          {
+            id: 1,
+            list_id: listId,
+            title: 'write',
+            notes: 'draft',
+            status: 'todo',
+            assignee: '',
+            rank: 'a0',
+            created_at: TIME,
+            updated_at: TIME,
+            created_by: 'alice',
+            updated_by: 'alice',
+            meta: {},
+          },
+        ],
+        respaced: [],
       });
-      assert.deepEqual(await h.stored(item.id), item);
+      assert.deepEqual(await h.stored(1), reply.items[0]);
     });
 
-    it('refuses an item for a list or a status that does not exist', async () => {
-      for (const params of [
-        itemParams(99, 'orphan'),
-        itemParams(listId, 'nostatus', { status: 'nope' }),
-      ]) {
-        const reply = await h.call('items.create', params);
+    it('adds the items in the given order, next to each other, at the bottom by default', async () => {
+      await h.item(listId, 'first');
 
-        assert.equal(reply.status, 422);
+      const { items } = await h.ok('items.create', {
+        list_id: listId,
+        items: [newItem('second'), newItem('third')],
+      });
+
+      assert.deepEqual(
+        items.map((item: { rank: string }) => item.rank),
+        ['a1', 'a2'],
+      );
+      assert.deepEqual(await h.titles(listId), ['first', 'second', 'third']);
+    });
+
+    it('places the items at the top, or before or after an anchor', async () => {
+      const { items } = await h.ok('items.create', {
+        list_id: listId,
+        items: [newItem('a'), newItem('d')],
+      });
+      const place = (title: string, placement: unknown) =>
+        h.ok('items.create', { list_id: listId, placement, items: [newItem(title)] });
+
+      await place('top', { position: 'top' });
+      await place('b', { position: 'after', anchor_id: items[0].id });
+      await place('c', { position: 'before', anchor_id: items[1].id });
+
+      assert.deepEqual(await h.titles(listId), ['top', 'a', 'b', 'c', 'd']);
+    });
+
+    it('refuses a list that does not exist, for the whole request', async () => {
+      const reply = await h.call('items.create', itemParams(99, 'orphan'));
+
+      assert.equal(reply.status, 422);
+      assert.deepEqual(reply.body.error, {
+        kind: 'invalid',
+        message: 'list 99 does not exist',
+      });
+    });
+
+    it('refuses an unknown status and names the entry that has it', async () => {
+      const reply = await h.call('items.create', {
+        list_id: listId,
+        items: [newItem('fine'), newItem('broken', { status: 'nope' })],
+      });
+
+      assert.equal(reply.status, 422);
+      assert.deepEqual(reply.body.error, {
+        kind: 'invalid',
+        message: 'status "nope" does not exist',
+        index: 1,
+      });
+      assert.deepEqual(await h.titles(listId), []);
+    });
+
+    it('refuses a bad placement for the whole request', async () => {
+      const other = (await h.ok('lists.create', listParams('Home'))).list.id;
+      const elsewhere = await h.item(other, 'elsewhere');
+      const placements = [
+        { position: 'middle' },
+        { position: 'top', anchor_id: elsewhere.id },
+        { position: 'after' },
+        { position: 'before', anchor_id: elsewhere.id },
+      ];
+
+      for (const placement of placements) {
+        const reply = await h.call('items.create', { ...itemParams(listId, 'x'), placement });
+
+        assert.equal(reply.status, 422, JSON.stringify(placement));
         assert.equal(reply.body.error.kind, 'invalid');
+        assert.equal(reply.body.error.index, undefined);
       }
     });
 
-    it('refuses notes larger than the cap', async () => {
-      const reply = await h.call(
-        'items.create',
-        itemParams(listId, 'a', { notes: 'n'.repeat(50_001) }),
-      );
+    it('refuses a batch too large for D1 to take as invalid, naming the limit', async () => {
+      const notes = 'n'.repeat(50_000);
+      const items = Array.from({ length: 50 }, (_, i) => newItem(`item ${i}`, { notes }));
+
+      const reply = await h.call('items.create', { list_id: listId, items });
 
       assert.equal(reply.status, 422);
       assert.equal(reply.body.error.kind, 'invalid');
+      assert.match(reply.body.error.message, /2,000,000 bytes/);
+      assert.deepEqual(await h.titles(listId), []);
+    });
+
+    it('refuses an empty batch and invalid fields, naming the entry', async () => {
+      const empty = await h.call('items.create', { list_id: listId, items: [] });
+      const tooLong = await h.call('items.create', {
+        list_id: listId,
+        items: [newItem('a'), newItem('b', { notes: 'n'.repeat(50_001) })],
+      });
+
+      assert.equal(empty.body.error.kind, 'invalid');
+      assert.equal(tooLong.body.error.kind, 'invalid');
+      assert.equal(tooLong.body.error.index, 1);
     });
   });
 

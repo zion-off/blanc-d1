@@ -88,7 +88,7 @@ describe('authorship and metadata', () => {
     },
     {
       key: 'item',
-      pick: (reply) => reply.item ?? reply.items[0],
+      pick: (reply) => reply.items[0],
       byId: (stored) => ({ ids: [stored.id] }),
       updateFields: ['created_by', 'updated_by', 'meta'],
       creatorAfterUpdate: 'mallory',

@@ -8,14 +8,20 @@ import {
   type ItemRepository,
   type ItemUpdate,
   type ListItems,
+  type ItemInput,
   type ListScope,
-  type NewItem,
+  type PlacedItems,
 } from '../../domain/item.ts';
+import { planCreate, type Snapshot, type WritePlan } from '../../domain/itemPlan.ts';
+import type { Placement } from '../../domain/rank/place.ts';
 import type { Written } from '../../domain/written.ts';
 import { AUTHORSHIP_COLUMNS, serializeMeta } from './authorship.ts';
 import { isForeignKeyViolation, isStaleSnapshot } from './constraints.ts';
+import { jitteredContention, PLACEMENT_BUDGET_MS, type Contention } from './contention.ts';
 import { updateIfUnchanged } from './guard.ts';
 import { itemColumns, itemRow } from './itemRows.ts';
+import { readSnapshot, type SnapshotRequest } from './itemSnapshot.ts';
+import { D1ItemWriter } from './itemWriter.ts';
 import { jsonParam, queryAll, rowsOf } from './query.ts';
 import { commit, guardChanges } from './write.ts';
 
@@ -62,38 +68,13 @@ function filterConditions(filter: ItemFilter): { sql: string; params: string[] }
 
 export class D1ItemRepository implements ItemRepository {
   readonly #db: D1Database;
+  readonly #writer: D1ItemWriter;
+  readonly #contention: Contention;
 
-  constructor(db: D1Database) {
+  constructor(db: D1Database, contention: Contention = jitteredContention) {
     this.#db = db;
-  }
-
-  async create(item: NewItem): Promise<Written<Item>> {
-    const statement = this.#db
-      .prepare(
-        `INSERT INTO items (list_id, title, notes, status, assignee, assignee_fold, rank, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${itemColumns()}`,
-      )
-      .bind(
-        item.list_id,
-        item.title,
-        item.notes,
-        item.status,
-        item.assignee,
-        foldCase(item.assignee),
-        item.rank,
-        item.created_at,
-        item.updated_at,
-        item.created_by,
-        item.updated_by,
-        serializeMeta(item.meta),
-      );
-    try {
-      const { results, seq } = await commit(this.#db, [statement]);
-      return { value: rowsOf(results[0], itemRow)[0]!, seq };
-    } catch (error) {
-      if (isForeignKeyViolation(error)) throw missingReference(item);
-      throw error;
-    }
+    this.#writer = new D1ItemWriter(db);
+    this.#contention = contention;
   }
 
   async get(ids: readonly number[]): Promise<Item[]> {
@@ -136,6 +117,20 @@ export class D1ItemRepository implements ItemRepository {
       if (matches(item)) entries.at(-1)!.items.push(item);
     }
     return entries;
+  }
+
+  create(
+    listId: number,
+    placement: Placement,
+    inputs: readonly ItemInput[],
+  ): Promise<Written<PlacedItems>> {
+    const request = {
+      listIds: [listId],
+      listsOfItems: [],
+      itemIds: [],
+      statuses: inputs.map((input) => input.status),
+    };
+    return this.#planned(request, (snapshot) => planCreate(listId, placement, inputs, snapshot));
   }
 
   async update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>> {
@@ -181,6 +176,26 @@ export class D1ItemRepository implements ItemRepository {
     } catch (error) {
       if (isStaleSnapshot(error)) throw (await this.#missing(ids)) ?? error;
       throw error;
+    }
+  }
+
+  // planned plans a write from a snapshot and applies it, with a new
+  // snapshot each time other writes changed what it read in between. Busy
+  // lists are not a stale read, so giving up is an internal error, never
+  // conflict.
+  async #planned(
+    request: SnapshotRequest,
+    plan: (snapshot: Snapshot) => WritePlan,
+  ): Promise<Written<PlacedItems>> {
+    const giveUpAt = this.#contention.now() + PLACEMENT_BUDGET_MS;
+    for (let attempt = 1; ; attempt++) {
+      const written = await this.#writer.apply(plan(await readSnapshot(this.#db, request)));
+      if (written !== null) return written;
+      if (this.#contention.now() >= giveUpAt) {
+        throw new Error(`the items kept changing in ${attempt} attempts to write them`);
+      }
+      console.debug('items changed while a write was planned; planning again', { attempt });
+      await this.#contention.pause(attempt);
     }
   }
 

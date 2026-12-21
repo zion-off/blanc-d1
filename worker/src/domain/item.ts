@@ -72,11 +72,10 @@ export const placementSchema = z
     }
   });
 
+export const BOTTOM: Placement = { position: 'bottom' };
+
 export const itemInputSchema = z.object({ ...fields, created_at: timestamp });
 export type ItemInput = z.output<typeof itemInputSchema>;
-
-export const newItemSchema = itemSchema.omit({ id: true });
-export type NewItem = z.output<typeof newItemSchema>;
 
 export const itemUpdateSchema = itemSchema.omit({ created_at: true });
 export type ItemUpdate = z.output<typeof itemUpdateSchema>;
@@ -127,7 +126,11 @@ export type ListItems = { list_id: number; items: Item[] };
 export type PlacedItems = { items: Item[]; respaced: Item[] };
 
 export interface ItemRepository {
-  create(item: NewItem): Promise<Written<Item>>;
+  create(
+    listId: number,
+    placement: Placement,
+    inputs: readonly ItemInput[],
+  ): Promise<Written<PlacedItems>>;
   get(ids: readonly number[]): Promise<Item[]>;
   byLists(scope: ListScope, filter: ItemFilter): Promise<ListItems[]>;
   update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>>;
