@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import {
+  batchesSent,
   createHarness,
   type Harness,
   itemParams,
@@ -409,6 +410,111 @@ describe('items', () => {
         [missing.body.error.kind, missing.body.error.index, missing.body.error.id],
         ['invalid', 0, item.id],
       );
+    });
+
+    it('edits items that stay in their lists in one round trip to D1', async () => {
+      const a = await h.item(listId, 'a');
+      const b = await h.item(listId, 'b');
+      const later = '2026-02-03T04:05:06Z';
+
+      const sent = await batchesSent(h.db, () =>
+        h.ok('items.update', {
+          updates: [
+            updateEntry(a, { status: 'done', updated_at: later }),
+            updateEntry(b, { title: 'renamed', updated_at: later }),
+          ],
+        }),
+      );
+
+      assert.equal(sent, 1);
+      assert.deepEqual(
+        [(await h.stored(a.id)).status, (await h.stored(b.id)).title],
+        ['done', 'renamed'],
+      );
+    });
+
+    it('validates the whole batch before applying any entry, naming the first malformed one', async () => {
+      const a = await h.item(listId, 'a');
+      const b = await h.item(listId, 'b');
+      const { expected_updated_at: _, ...unguarded } = updateEntry(b);
+      const reply = (updates: unknown[]) => h.call('items.update', { updates });
+
+      const repeatedFirst = await reply([
+        updateEntry(a),
+        updateEntry(a),
+        updateEntry(b, { title: '' }),
+      ]);
+      const missingAfterUnknown = await reply([updateEntry({ ...a, id: 99 }), unguarded]);
+
+      assert.deepEqual(
+        [
+          repeatedFirst.body.error.kind,
+          repeatedFirst.body.error.index,
+          repeatedFirst.body.error.id,
+        ],
+        ['invalid', 1, a.id],
+      );
+      assert.deepEqual(
+        [
+          missingAfterUnknown.body.error.kind,
+          missingAfterUnknown.body.error.index,
+          missingAfterUnknown.body.error.id,
+        ],
+        ['invalid', 1, b.id],
+      );
+    });
+
+    it('names a malformed placement before an earlier entry that is stale', async () => {
+      const a = await h.item(listId, 'a');
+      const b = await h.item(listId, 'b');
+      const stale = updateEntry(a, { expected_updated_at: '2020-01-01T00:00:00Z' });
+      const reply = (placement: unknown) =>
+        h.call('items.update', { updates: [stale, updateEntry(b, { placement })] });
+
+      for (const placement of [
+        { position: 'sideways' },
+        { position: 'top', anchor_id: a.id },
+        { position: 'before' },
+        { position: 'after', anchor_id: b.id },
+      ]) {
+        const { body } = await reply(placement);
+        assert.deepEqual(
+          [body.error.kind, body.error.index, body.error.id],
+          ['invalid', 1, b.id],
+          JSON.stringify(placement),
+        );
+      }
+    });
+
+    it('leaves out an id that is not a whole number when it names the entry that failed', async () => {
+      const a = await h.item(listId, 'a');
+
+      const update = await h.call('items.update', { updates: [{ ...updateEntry(a), id: 1.5 }] });
+      const remove = await h.call('items.delete', { ids: [a.id, 1e300] });
+
+      assert.deepEqual(update.body.error, { ...update.body.error, kind: 'invalid', index: 0 });
+      assert.equal('id' in update.body.error, false);
+      assert.deepEqual([remove.body.error.index, 'id' in remove.body.error], [1, false]);
+    });
+
+    it('keeps the rank when the update names the list the item is already in', async () => {
+      const item = await h.item(listId, 'write');
+      await h.item(listId, 'after');
+
+      const { items } = await h.ok('items.update', itemUpdate(item, { list_id: listId }));
+
+      assert.equal(items[0].rank, item.rank);
+    });
+
+    it('refuses an item placed next to itself', async () => {
+      const item = await h.item(listId, 'write');
+
+      const reply = await h.call(
+        'items.update',
+        itemUpdate(item, { placement: { position: 'after', anchor_id: item.id } }),
+      );
+
+      assert.deepEqual([reply.body.error.kind, reply.body.error.index], ['invalid', 0]);
     });
   });
 

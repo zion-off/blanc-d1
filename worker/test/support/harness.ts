@@ -185,6 +185,23 @@ export function itemUpdate(item: StoredItem, changes: Record<string, unknown> = 
   return { updates: [updateEntry(item, changes)] };
 }
 
+// batchesSent counts the D1 batches, each one round trip, sent while run
+// runs.
+export async function batchesSent(db: D1Database, run: () => Promise<unknown>): Promise<number> {
+  const batch = db.batch;
+  let sent = 0;
+  db.batch = ((statements: D1PreparedStatement[]) => {
+    sent++;
+    return batch.call(db, statements);
+  }) as D1Database['batch'];
+  try {
+    await run();
+  } finally {
+    db.batch = batch;
+  }
+  return sent;
+}
+
 export function listUpdate(list: { updated_at: string }, changes: Record<string, unknown> = {}) {
   return { list: { ...list, ...changes }, expected_updated_at: list.updated_at };
 }

@@ -3,7 +3,14 @@ import { beforeEach, describe, it } from 'node:test';
 import { DomainError } from '../src/domain/errors.ts';
 import { PLACEMENT_BUDGET_MS, retryDelay } from '../src/repositories/d1/contention.ts';
 import { D1ItemRepository } from '../src/repositories/d1/items.ts';
-import { createHarness, type Harness, listParams, newItem, TIME } from './support/harness.ts';
+import {
+  createHarness,
+  type Harness,
+  listParams,
+  newItem,
+  TIME,
+  updateEntry,
+} from './support/harness.ts';
 
 type Stored = {
   id: number;
@@ -39,6 +46,34 @@ describe('placement', () => {
     }
     return items;
   }
+
+  it('picks the ranks of the example session in the protocol', async () => {
+    const { items } = await h.ok('items.create', {
+      list_id: listId,
+      placement: { position: 'bottom' },
+      items: [newItem('Draft'), newItem('Review')],
+    });
+    const edit = (
+      await h.ok('items.create', {
+        list_id: listId,
+        placement: { position: 'after', anchor_id: items[0].id },
+        items: [newItem('Edit')],
+      })
+    ).items[0];
+
+    const moved = await h.ok('items.update', {
+      updates: [
+        updateEntry(edit, { updated_at: '2026-03-04T05:06:10Z', placement: { position: 'top' } }),
+      ],
+    });
+
+    assert.deepEqual(
+      [...items, edit].map((item: Stored) => item.rank),
+      ['a0', 'a1', 'a0V'],
+    );
+    assert.equal(moved.items[0].rank, 'Zz');
+    assert.deepEqual(await h.titles(listId), ['Edit', 'Draft', 'Review']);
+  });
 
   it('spreads a tie it places into, and reports the respaced items once each', async () => {
     const [first, second, third] = await stored('a0', 'a0', 'a0');
@@ -76,6 +111,49 @@ describe('placement', () => {
     });
 
     for (const item of reply.respaced) assert.equal(item.updated_at, '2026-01-02T03:04:05.123457Z');
+  });
+
+  it('applies the entries of a batch in order, each on the state the ones before it left', async () => {
+    const { items } = await h.ok('items.create', {
+      list_id: listId,
+      items: [newItem('a'), newItem('b'), newItem('c')],
+    });
+    const [a, b, c] = items as Stored[];
+    const later = '2026-02-03T04:05:06Z';
+
+    await h.ok('items.update', {
+      updates: [
+        updateEntry(c!, { updated_at: later, placement: { position: 'top' } }),
+        updateEntry(a!, { updated_at: later, placement: { position: 'before', anchor_id: c!.id } }),
+        updateEntry(b!, { updated_at: later, placement: { position: 'after', anchor_id: a!.id } }),
+      ],
+    });
+
+    assert.deepEqual(await h.titles(listId), ['a', 'b', 'c']);
+  });
+
+  it('moves items between lists within one batch', async () => {
+    const other = (await h.ok('lists.create', listParams('Home'))).list.id;
+    const { items } = await h.ok('items.create', {
+      list_id: listId,
+      items: [newItem('a'), newItem('b')],
+    });
+    const [a, b] = items as Stored[];
+    const later = '2026-02-03T04:05:06Z';
+
+    const reply = await h.ok('items.update', {
+      updates: [
+        updateEntry(a!, { updated_at: later, list_id: other }),
+        updateEntry(b!, { updated_at: later, list_id: other, placement: { position: 'top' } }),
+      ],
+    });
+
+    assert.deepEqual(
+      reply.items.map((item: Stored) => item.title),
+      ['a', 'b'],
+    );
+    assert.deepEqual(await h.titles(listId), []);
+    assert.deepEqual(await h.titles(other), ['b', 'a']);
   });
 
   it('places items written to one list at once without answering conflict', async () => {
@@ -153,6 +231,20 @@ describe('placement', () => {
 
     assert.equal(items[0].rank, 'a2');
     assert.deepEqual(await h.titles(listId), ['first', 'sneaky', 'last']);
+  });
+
+  it('plans a move again when another write changes the target list in between', async () => {
+    const other = (await h.ok('lists.create', listParams('Home'))).list.id;
+    const moving = await h.item(listId, 'moving');
+    await h.item(other, 'first');
+    interfereOnce(other);
+
+    const { items } = await h.ok('items.update', {
+      updates: [updateEntry(moving, { list_id: other, placement: { position: 'bottom' } })],
+    });
+
+    assert.equal(items[0].rank, 'a2');
+    assert.deepEqual(await h.titles(other), ['first', 'sneaky', 'moving']);
   });
 });
 
