@@ -249,6 +249,38 @@ func TestReadsDoNotWaitForTheSeedButWritesDo(t *testing.T) {
 	}
 }
 
+func TestRetentionReadsDoNotWaitForTheSeedButSweepsAndRetentionChangesDo(t *testing.T) {
+	f := newFixture()
+	f.remote.seedGate = make(chan struct{})
+	f.initialize(t)
+
+	if _, err := f.backend.Handle(context.Background(), "retention.get", nil); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 2)
+	for _, method := range []string{"lists.sweep", "retention.set"} {
+		go func() {
+			_, err := f.backend.Handle(context.Background(), method, json.RawMessage(`{}`))
+			written <- err
+		}()
+	}
+	select {
+	case <-written:
+		t.Fatal("a write went ahead of the seed")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(f.remote.seedGate)
+
+	for range 2 {
+		if err := <-written; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.remote.methods(); got[0] != "retention.get" || got[1] != "statuses.seed" || len(got) != 4 {
+		t.Errorf("calls = %v, want retention.get, then the seed, then both writes", got)
+	}
+}
+
 func TestStatusReadsWaitForTheSeedAndStatusesAllAnswersWithItsResult(t *testing.T) {
 	f := newFixture()
 	f.remote.seedGate = make(chan struct{})
@@ -355,8 +387,8 @@ func TestMethodsBeforeInitializeAreRefused(t *testing.T) {
 func TestEveryStoreMethodIsForwardedWithItsParametersAndResultUntouched(t *testing.T) {
 	methods := []string{
 		"lists.create", "lists.get", "lists.find_by_name", "lists.all", "lists.summaries", "lists.update", "lists.delete",
-		"items.get", "items.by_lists", "items.create", "items.update", "items.delete",
-		"statuses.create", "statuses.get", "statuses.all", "statuses.delete",
+		"lists.sweep", "items.get", "items.by_lists", "items.create", "items.update", "items.delete",
+		"statuses.create", "statuses.get", "statuses.all", "statuses.delete", "retention.get", "retention.set",
 	}
 	f := newFixture()
 	f.initialize(t)
