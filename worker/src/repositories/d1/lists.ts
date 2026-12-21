@@ -9,6 +9,8 @@ import {
   type ListSummary,
   type ListUpdate,
   type NewList,
+  type Sweep,
+  type Swept,
 } from '../../domain/list.ts';
 import type { Written } from '../../domain/written.ts';
 import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
@@ -26,6 +28,8 @@ const listRow = listRecordSchema.extend({
 });
 
 const storedRow = z.object({ updated_at: z.string() });
+
+const idRow = z.object({ id: z.number() });
 
 const listSummaryRow = listRow.extend({
   open: z.number(),
@@ -59,6 +63,27 @@ LEFT JOIN items i ON i.list_id = l.id
 LEFT JOIN statuses s ON s.key = i.status
 GROUP BY l.id
 ORDER BY l.id`;
+
+// A sweep deletes the archived lists that may be deleted and were archived
+// before the cut-off, with their items, and archives the unarchived lists
+// that may be archived and saw no activity since the cut-off. A missing
+// cut-off is bound as NULL, which no instant is before.
+const DELETE_EXPIRED = `DELETE FROM lists
+  WHERE archived = 1 AND auto_delete = 1 AND archived_at < ? RETURNING id`;
+
+const ARCHIVE_IDLE = `UPDATE lists
+  SET archived = 1, archived_at = ?1, activity_at = MAX(activity_at, ?1), updated_at = ?2, updated_by = ?3
+  WHERE archived = 0 AND auto_archive = 1 AND activity_at < ?4 RETURNING id`;
+
+function cutOff(instant: string | null | undefined): string | null {
+  return instant == null ? null : sortableInstant(instant);
+}
+
+function sortedIds(result: D1Result | undefined): number[] {
+  return rowsOf(result, idRow)
+    .map((row) => row.id)
+    .sort((a, b) => a - b);
+}
 
 export class D1ListRepository implements ListRepository {
   readonly #db: D1Database;
@@ -157,6 +182,20 @@ export class D1ListRepository implements ListRepository {
     ]);
     if (results[0]?.meta.changes === 0) throw notFound('list', id);
     return { value: null, seq };
+  }
+
+  // sweep deletes and archives in one transaction, deletes first, so a list
+  // is never both. It reports no seq when it changed nothing.
+  async sweep(sweep: Sweep): Promise<Written<Swept>> {
+    const { results, seq } = await commit(this.#db, [
+      this.#db.prepare(DELETE_EXPIRED).bind(cutOff(sweep.delete_archived_before)),
+      this.#db
+        .prepare(ARCHIVE_IDLE)
+        .bind(sortableInstant(sweep.now), sweep.now, sweep.by, cutOff(sweep.archive_idle_before)),
+    ]);
+    const swept = { deleted: sortedIds(results[0]), archived: sortedIds(results[1]) };
+    const changed = swept.deleted.length + swept.archived.length > 0;
+    return { value: swept, seq: changed ? seq : null };
   }
 
   // updateIf writes list if its stored updated_at is expected, and answers
