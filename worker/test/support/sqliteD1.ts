@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 const MAX_BOUND_PARAMETERS = 100;
+const MAX_VALUE_BYTES = 2_000_000;
 
 export function sqliteD1(): D1Database {
   const db = new DatabaseSync(':memory:');
@@ -10,6 +11,9 @@ export function sqliteD1(): D1Database {
     bind: (...values: SQLInputValue[]) => {
       if (values.length > MAX_BOUND_PARAMETERS) {
         throw new Error('D1_ERROR: too many SQL variables');
+      }
+      if (values.some((v) => typeof v === 'string' && Buffer.byteLength(v) > MAX_VALUE_BYTES)) {
+        throw new Error('D1_ERROR: string or blob too big: SQLITE_TOOBIG');
       }
       return prepare(sql, values);
     },

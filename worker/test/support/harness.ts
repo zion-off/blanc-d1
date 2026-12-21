@@ -109,7 +109,7 @@ export async function createHarness(
   };
 
   const item = async (listId: number, title: string, extra: Record<string, unknown> = {}) =>
-    (await ok('items.create', itemParams(listId, title, extra))).item;
+    (await ok('items.create', itemParams(listId, title, extra))).items[0];
   const stored = async (id: number) => (await ok('items.get', { ids: [id] })).items[0];
   const titles = async (listId: number, filter: unknown = {}) =>
     (await ok('items.by_lists', { scope: { list_ids: [listId] }, filter })).lists[0].items.map(
@@ -137,24 +137,24 @@ export function listParams(name: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-export function itemParams(listId: number, title: string, extra: Record<string, unknown> = {}) {
+export function newItem(title: string, extra: Record<string, unknown> = {}) {
   return {
-    item: {
-      id: 0,
-      list_id: listId,
-      title,
-      notes: '',
-      status: 'todo',
-      assignee: '',
-      rank: 'a0',
-      created_at: TIME,
-      updated_at: TIME,
-      created_by: 'alice',
-      updated_by: 'alice',
-      meta: {},
-      ...extra,
-    },
+    title,
+    notes: '',
+    status: 'todo',
+    assignee: '',
+    created_at: TIME,
+    updated_at: TIME,
+    created_by: 'alice',
+    updated_by: 'alice',
+    meta: {},
+    ...extra,
   };
+}
+
+// itemParams are the parameters of items.create for one item at the bottom.
+export function itemParams(listId: number, title: string, extra: Record<string, unknown> = {}) {
+  return { list_id: listId, items: [newItem(title, extra)] };
 }
 
 export function listUpdate(list: { updated_at: string }, changes: Record<string, unknown> = {}) {
