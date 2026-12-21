@@ -9,6 +9,8 @@ import {
   itemUpdate,
   listParams,
   listUpdate,
+  newItem,
+  TIME,
 } from './support/harness.ts';
 
 describe('change recording', () => {
@@ -71,6 +73,37 @@ describe('change recording', () => {
         item: await h.stored(item.id),
       },
     ]);
+  });
+
+  it('records one change per item a batch touches, respaced items included', async () => {
+    const { list } = await h.ok('lists.create', listParams('Work'));
+    for (const title of ['a', 'b']) {
+      await h.db
+        .prepare(
+          `INSERT INTO items (list_id, title, status, rank, created_at, updated_at)
+           VALUES (?, ?, 'todo', 'a0', ?, ?)`,
+        )
+        .bind(list.id, title, TIME, TIME)
+        .run();
+    }
+    await log.discardThrough(Number.MAX_SAFE_INTEGER);
+
+    const reply = await h.ok('items.create', {
+      list_id: list.id,
+      placement: { position: 'after', anchor_id: 1 },
+      items: [newItem('c'), newItem('d')],
+    });
+
+    const changes = await recorded();
+    assert.deepEqual(
+      changes.map((change) => [change.op, change.ref]),
+      [
+        ['updated', '2'],
+        ['created', String(reply.items[0].id)],
+        ['created', String(reply.items[1].id)],
+      ],
+    );
+    assert.deepEqual(changes[0]!.item, reply.respaced[0]);
   });
 
   it('records statuses with the key as the reference and no list', async () => {
