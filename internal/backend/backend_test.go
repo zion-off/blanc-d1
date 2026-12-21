@@ -573,6 +573,37 @@ func TestSubscribeOpensTheFeedAndRepliesWithTheID(t *testing.T) {
 	}
 }
 
+func TestSubscribeWaitsForTheSeedSoItsChangesComeBeforeTheStart(t *testing.T) {
+	f := newFixture()
+	f.remote.seedGate = make(chan struct{})
+	f.initialize(t)
+
+	subscribed := make(chan error, 1)
+	go func() {
+		_, err := f.backend.Handle(context.Background(), "changes.subscribe", subscribeParams("sub-1"))
+		subscribed <- err
+	}()
+	select {
+	case <-subscribed:
+		t.Fatal("changes.subscribe went ahead of the seed")
+	case <-time.After(50 * time.Millisecond):
+	}
+	f.remote.mu.Lock()
+	dialled := len(f.remote.sockets)
+	f.remote.mu.Unlock()
+	if dialled != 0 {
+		t.Fatal("the feed was dialled before the seed committed")
+	}
+	close(f.remote.seedGate)
+
+	if err := <-subscribed; err != nil {
+		t.Fatal(err)
+	}
+	if len(f.remote.sockets) != 1 {
+		t.Errorf("dialled %d feeds, want 1", len(f.remote.sockets))
+	}
+}
+
 func TestWatchPassesTheScopeToTheWorker(t *testing.T) {
 	f := newFixture()
 	f.initialize(t)

@@ -68,7 +68,7 @@ Whenever the D1 database is recreated or restored with D1 Time Travel, or its `c
 
 ## Using it with blanc
 
-`blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md), version 2, on standard input and output into HTTPS calls to the Worker. It answers `initialize` without waiting for the Worker and seeds the built-in statuses blanc sends in the background. Reads of lists and items go ahead at once; writes and status reads wait for the seed. Install the latest release, for Linux or macOS on amd64 or arm64, under `~/.local/bin`:
+`blanc-store-d1` is a Go program that blanc starts. It translates blanc's [store protocol](https://github.com/zion-off/blanc/blob/main/docs/store-protocol.md), version 2, on standard input and output into HTTPS calls to the Worker. It answers `initialize` without waiting for the Worker and seeds the built-in statuses blanc sends in the background. Reads of lists and items go ahead at once; writes, status reads and subscriptions to the change feed wait for the seed. Install the latest release, for Linux or macOS on amd64 or arm64, under `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/zion-off/blanc-d1/main/install.sh | sh
