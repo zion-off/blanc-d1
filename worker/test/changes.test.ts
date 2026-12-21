@@ -4,7 +4,6 @@ import {
   BUILTIN_STATUSES,
   createHarness,
   type Harness,
-  itemParams,
   itemUpdate,
   listParams,
   listUpdate,
@@ -21,7 +20,7 @@ describe('announcing changes', () => {
 
   it('announces after every method that writes', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    const { item } = await h.ok('items.create', itemParams(list.id, 'Write'));
+    const item = await h.item(list.id, 'Write');
     await h.ok('items.update', itemUpdate(item, { status: 'done' }));
     await h.ok('items.delete', { id: item.id });
     await h.ok('lists.update', listUpdate(list, { name: 'Office' }));
