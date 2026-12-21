@@ -77,7 +77,6 @@ export class ChangePump {
       },
       lost: (window, goal) => this.#resyncAll(window, goal),
       pass: (changes) => this.#relay(changes),
-      more: (full) => full || position.delivered < position.known,
     });
   }
 
