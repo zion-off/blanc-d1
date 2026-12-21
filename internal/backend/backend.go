@@ -135,9 +135,18 @@ func (b *Backend) allStatuses(ctx context.Context, conn *connection, params json
 	return b.forward(ctx, conn.remote, methodAllStatuses, params)
 }
 
-// Server serves the backend over JSON-RPC until shutdown.
+// Server serves the backend over JSON-RPC until shutdown. A subscription
+// starts, with its starting position fixed, before anything sent after
+// changes.subscribe is handled, so the watch that follows applies to it and
+// no change committed after the requests that follow is missed.
 func (b *Backend) Server() jsonrpc.Server {
-	return jsonrpc.Server{Handler: b, Notifications: b, Log: b.log, StopAfter: methodShutdown}
+	return jsonrpc.Server{
+		Handler:       b,
+		Notifications: b,
+		Log:           b.log,
+		StopAfter:     methodShutdown,
+		InOrder:       []string{methodSubscribe},
+	}
 }
 
 func (b *Backend) Close() {
