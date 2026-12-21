@@ -128,7 +128,7 @@ The Go program has its own tests, and a script checks the whole chain with blanc
 
 ```sh
 go test ./...
-go install github.com/zion-off/blanc/cmd/blanc-store-check@issue-36
+go install github.com/zion-off/blanc/cmd/blanc-store-check@v0.10.0
 go build -o bin/blanc-store-d1 ./cmd/blanc-store-d1
 ./scripts/conformance.sh
 ```
