@@ -6,7 +6,7 @@ GOOS    ?= $(shell go env GOOS)
 GOARCH  ?= $(shell go env GOARCH)
 ARCHIVE  = $(BIN)_$(VERSION)_$(GOOS)_$(GOARCH)
 
-.PHONY: build package shellcheck test-install clean vectors
+.PHONY: build package shellcheck test-install clean vectors fold-table
 
 build:
 	@mkdir -p $(BINDIR)
@@ -40,3 +40,6 @@ vectors:
 		{ echo "$(BLANC) has uncommitted changes in internal/rank/testdata; commit them first" >&2; exit 1; }
 	cp $(BLANC)/internal/rank/testdata/vectors.json $(VECTORS).json
 	git -C $(BLANC) rev-parse HEAD > $(VECTORS).commit
+
+fold-table:
+	go run ./tools/foldtable
