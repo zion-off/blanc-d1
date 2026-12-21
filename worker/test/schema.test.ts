@@ -83,12 +83,12 @@ describe('migration of lists stored before names were folded', () => {
     assert.deepEqual(
       results.map((row) => ({ ...row })),
       [
-        { name: 'Über', name_fold: 'über' },
-        { name: 'über (3)', name_fold: 'über (3)' },
-        { name: 'Über (2)', name_fold: 'über (2)' },
-        { name: 'ΟΔΥΣΣΕΥΣ', name_fold: 'οδυσσευσ' },
-        { name: 'οδυσσευς (2)', name_fold: 'οδυσσευσ (2)' },
-        { name: 'plain', name_fold: 'plain' },
+        { name: 'Über', name_fold: 'ÜBER' },
+        { name: 'über (3)', name_fold: 'ÜBER (3)' },
+        { name: 'Über (2)', name_fold: 'ÜBER (2)' },
+        { name: 'ΟΔΥΣΣΕΥΣ', name_fold: 'ΟΔΥΣΣΕΥΣ' },
+        { name: 'οδυσσευς (2)', name_fold: 'ΟΔΥΣΣΕΥΣ (2)' },
+        { name: 'plain', name_fold: 'PLAIN' },
       ],
     );
   });

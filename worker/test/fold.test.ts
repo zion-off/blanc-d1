@@ -15,19 +15,30 @@ describe('foldCase', () => {
     assert.equal(foldCase('ΟΔΥΣΣ'), foldCase('οδυσσ'));
   });
 
-  it('keeps apart letters that only a full case mapping would join', () => {
+  it('joins every member of an orbit, not only an upper and a lower case letter', () => {
+    assert.equal(foldCase('\u03d0'), foldCase('β'));
+    assert.equal(foldCase('\u212a'), foldCase('k'));
+    assert.equal(foldCase('\u017f'), foldCase('s'));
+  });
+
+  it('keeps apart letters that only a full or a Turkish case mapping would join', () => {
     assert.notEqual(foldCase('ß'), foldCase('ss'));
     assert.notEqual(foldCase('İ'), foldCase('i'));
+    assert.notEqual(foldCase('ı'), foldCase('i'));
+  });
+
+  it("returns the smallest member of each orbit, as blanc's domain.FoldCase does", () => {
+    assert.equal(foldCase('Hello World'), 'HELLO WORLD');
+    assert.equal(foldCase('Hello Über'), 'HELLO ÜBER');
+    assert.equal(foldCase('ς σ'), 'Σ Σ');
+    assert.equal(foldCase('\u039c\u03bc'), '\u00b5\u00b5');
+    assert.equal(foldCase('ÿ'), 'ÿ');
+    assert.equal(foldCase('Ÿ'), 'ÿ');
   });
 
   it('leaves text without letters unchanged and keeps characters outside the BMP whole', () => {
-    assert.equal(foldCase('100% done_ish 🙂'), '100% done_ish 🙂');
+    assert.equal(foldCase('100% done_ish 🙂'), '100% DONE_ISH 🙂');
     assert.equal(foldCase('𐐀'), foldCase('𐐨'));
-  });
-
-  it('folds plain ASCII text the same way as text that mixes in other scripts', () => {
-    assert.equal(foldCase('Hello World'), 'hello world');
-    assert.equal(foldCase('Hello Über'), 'hello über');
   });
 
   it('keeps the number of characters', () => {
