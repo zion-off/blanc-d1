@@ -51,6 +51,6 @@ export interface ListRepository {
   findByName(name: string): Promise<List>;
   all(): Promise<List[]>;
   summaries(): Promise<ListSummary[]>;
-  update(list: ListUpdate, expectedUpdatedAt: string): Promise<void>;
+  update(list: ListUpdate, expectedUpdatedAt: string): Promise<List>;
   delete(id: number): Promise<void>;
 }

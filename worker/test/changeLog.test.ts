@@ -27,8 +27,7 @@ describe('change recording', () => {
 
   it('records list changes with the list as stored, and only the reference on delete', async () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
-    await h.ok('lists.update', listUpdate(list, { name: 'Office' }));
-    const { list: renamed } = await h.ok('lists.get', { id: list.id });
+    const { list: renamed } = await h.ok('lists.update', listUpdate(list, { name: 'Office' }));
     await h.ok('lists.delete', { id: list.id });
 
     assert.deepEqual(await recorded(), [
