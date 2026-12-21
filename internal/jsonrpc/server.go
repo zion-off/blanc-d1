@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 )
 
@@ -29,6 +30,9 @@ type Server struct {
 	Notifications NotificationHandler
 	Log           *slog.Logger
 	StopAfter     string
+	// InOrder names the methods handled before the next message is read.
+	// Every other request runs concurrently with the ones after it.
+	InOrder []string
 }
 
 type session struct {
@@ -122,6 +126,7 @@ func (sess *session) request(req request) (stop bool) {
 	sess.mu.Unlock()
 
 	stop = req.Method == sess.server.StopAfter
+	inOrder := stop || slices.Contains(sess.server.InOrder, req.Method)
 	sess.wg.Add(1)
 	run := func() {
 		defer sess.wg.Done()
@@ -133,9 +138,9 @@ func (sess *session) request(req request) (stop bool) {
 		}()
 		sess.respond(ctx, req)
 	}
-	if stop {
+	if inOrder {
 		run()
-		return true
+		return stop
 	}
 	go run()
 	return false
