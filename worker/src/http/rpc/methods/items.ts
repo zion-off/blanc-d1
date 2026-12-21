@@ -1,16 +1,15 @@
 import { z } from 'zod';
+import { batchOf } from '../../../domain/batch.ts';
 import { id } from '../../../domain/fields.ts';
 import {
   filterSchema,
   guardedItemUpdateSchema,
-  itemSchema,
   listScopeSchema,
   newItemSchema,
 } from '../../../domain/item.ts';
 import { keyed, methodsOf } from '../method.ts';
 
 const { read, write } = methodsOf('items');
-const byId = z.object({ id: itemSchema.shape.id });
 const ids = z.object({ ids: z.array(id).min(1) });
 
 export const itemMethods = [
@@ -26,5 +25,10 @@ export const itemMethods = [
   write('items.update', guardedItemUpdateSchema, async (items, { item, expected_updated_at }) =>
     items.update(item, expected_updated_at),
   ),
-  write('items.delete', byId, (items, { id }) => items.delete(id)),
+  write(
+    'items.delete',
+    z.object({ ids: batchOf(id) }),
+    (items, params) => items.delete(params.ids),
+    { batch: 'ids' },
+  ),
 ];

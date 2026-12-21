@@ -97,5 +97,5 @@ export interface ItemRepository {
   get(ids: readonly number[]): Promise<Item[]>;
   byLists(scope: ListScope, filter: ItemFilter): Promise<ListItems[]>;
   update(item: ItemUpdate, expectedUpdatedAt: string): Promise<Written<null>>;
-  delete(id: number): Promise<Written<null>>;
+  delete(ids: readonly number[]): Promise<Written<null>>;
 }

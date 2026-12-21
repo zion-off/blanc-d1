@@ -42,7 +42,7 @@ describe('change recording', () => {
     const item = await h.item(list.id, 'Write');
     await h.ok('items.update', itemUpdate(item, { status: 'done' }));
     const updated = await h.stored(item.id);
-    await h.ok('items.delete', { id: item.id });
+    await h.ok('items.delete', { ids: [item.id] });
 
     const changes = (await recorded()).filter((change) => change.entity === 'item');
     const ref = String(item.id);

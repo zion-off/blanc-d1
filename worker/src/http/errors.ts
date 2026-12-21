@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { DomainError, type DomainErrorKind } from '../domain/errors.ts';
+import { DomainError, type DomainErrorKind, type EntryRef } from '../domain/errors.ts';
 import type { AppEnv } from './env.ts';
 
 type HttpErrorKind = 'unauthorized' | 'unknown_method' | 'upgrade_required' | 'rate_limited';
@@ -51,10 +51,15 @@ const LOGGED_AS_WARNING: ReadonlySet<ResponseKind> = new Set([
   'rate_limited',
 ]);
 
-function respond(c: Context<AppEnv>, kind: ResponseKind, message: string): Response {
+function respond(
+  c: Context<AppEnv>,
+  kind: ResponseKind,
+  message: string,
+  entry?: EntryRef,
+): Response {
   const headers: Record<string, string> =
     kind === 'unauthorized' ? { 'WWW-Authenticate': 'Bearer' } : {};
-  return c.json({ error: { kind, message } }, STATUS[kind], headers);
+  return c.json({ error: { kind, message, ...entry } }, STATUS[kind], headers);
 }
 
 export function errorResponse(error: Error, c: Context<AppEnv>): Response {
@@ -63,7 +68,12 @@ export function errorResponse(error: Error, c: Context<AppEnv>): Response {
     if (LOGGED_AS_WARNING.has(error.kind)) {
       console.warn('request failed', { method: c.req.method, path, kind: error.kind });
     }
-    return respond(c, error.kind, error.message);
+    return respond(
+      c,
+      error.kind,
+      error.message,
+      error instanceof DomainError ? error.entry : undefined,
+    );
   }
   console.error('unhandled error', {
     method: c.req.method,

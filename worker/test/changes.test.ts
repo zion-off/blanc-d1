@@ -22,7 +22,7 @@ describe('announcing changes', () => {
     const { list } = await h.ok('lists.create', listParams('Work'));
     const item = await h.item(list.id, 'Write');
     await h.ok('items.update', itemUpdate(item, { status: 'done' }));
-    await h.ok('items.delete', { id: item.id });
+    await h.ok('items.delete', { ids: [item.id] });
     await h.ok('lists.update', listUpdate(list, { name: 'Office' }));
     await h.ok('lists.delete', { id: list.id });
     await h.ok('statuses.create', { status: { key: 'later', name: 'Later', category: 'open' } });

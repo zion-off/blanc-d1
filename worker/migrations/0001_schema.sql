@@ -4,8 +4,8 @@
 -- whatever the database held, it ends up with this schema and no lists,
 -- items, statuses or changes. Indexes go with their tables.
 
--- Triggers first. With foreign keys on, dropping a table deletes its rows
--- first, so items go before the lists and statuses they reference.
+-- Triggers and views first. With foreign keys on, dropping a table deletes
+-- its rows first, so items go before the lists and statuses they reference.
 DROP TRIGGER IF EXISTS lists_created;
 DROP TRIGGER IF EXISTS lists_updated;
 DROP TRIGGER IF EXISTS lists_deleted;
@@ -15,6 +15,8 @@ DROP TRIGGER IF EXISTS items_deleted;
 DROP TRIGGER IF EXISTS statuses_created;
 DROP TRIGGER IF EXISTS statuses_updated;
 DROP TRIGGER IF EXISTS statuses_deleted;
+DROP TRIGGER IF EXISTS write_guard_check;
+DROP VIEW IF EXISTS write_guard;
 DROP TABLE IF EXISTS changes;
 DROP TABLE IF EXISTS items;
 DROP TABLE IF EXISTS lists;
@@ -75,6 +77,14 @@ CREATE INDEX items_list_rank ON items (list_id, rank, id);
 CREATE INDEX items_status ON items (status);
 
 CREATE INDEX items_list_status ON items (list_id, status);
+
+-- Inserting a row whose held is not 1 aborts the statement, and with it the
+-- batch it belongs to: a write states what it read as a guard this way.
+CREATE VIEW write_guard AS SELECT 1 AS held WHERE 0;
+
+CREATE TRIGGER write_guard_check INSTEAD OF INSERT ON write_guard BEGIN
+  SELECT RAISE(ABORT, 'blanc: snapshot changed') WHERE NEW.held IS NOT 1;
+END;
 
 -- Every change, with the record as stored right after it, in commit order.
 CREATE TABLE changes (
