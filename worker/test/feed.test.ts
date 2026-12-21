@@ -220,6 +220,22 @@ describe('SocketSubscriber', () => {
     assert.deepEqual([sub.phase, sub.cursor], ['live', 7]);
   });
 
+  it('sends a subscriber that starts from now the changes to every list until it sends a scope', () => {
+    const socket = new FakeSocket();
+    const sub = SocketSubscriber.startLive(socket, 0);
+
+    sub.deliver(encode([{ seq: 1, change: item(1) }]));
+    sub.watch({ all_lists: false, list_ids: [2] });
+    sub.deliver(encode([{ seq: 2, change: item(1) }]));
+
+    assert.deepEqual(socket.sent, [
+      { seq: 0 },
+      { seq: 1, change: item(1) },
+      { seq: 1, watched: true },
+      { seq: 2 },
+    ]);
+  });
+
   it('keeps a resuming subscriber waiting for its scope, then catching up', () => {
     const socket = new FakeSocket();
     const sub = SocketSubscriber.resume(socket, 7);

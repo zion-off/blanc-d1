@@ -38,6 +38,8 @@ export interface Socket {
 
 const INTERNAL_ERROR = 1011;
 
+const EVERY_LIST: ChangeScope = { all_lists: true, list_ids: [] };
+
 const position = (seq: number): string => JSON.stringify({ seq });
 
 // SocketSubscriber is a subscriber on a WebSocket of the change feed. It
@@ -54,9 +56,11 @@ export class SocketSubscriber implements Subscriber {
   }
 
   // startLive subscribes a new socket to the changes after seq, where the
-  // log is now. It is live at once and is told where it starts.
+  // log is now. It is live at once and is told where it starts. Until it
+  // sends a scope it hears every list, so a client that narrows the scope
+  // need not wait for the confirmation.
   static startLive(socket: Socket, seq: number): SocketSubscriber {
-    const subscriber = SocketSubscriber.#start(socket, seq, 'live');
+    const subscriber = SocketSubscriber.#start(socket, seq, 'live', EVERY_LIST);
     subscriber.#send(position(seq));
     return subscriber;
   }
@@ -64,12 +68,17 @@ export class SocketSubscriber implements Subscriber {
   // resume subscribes a new socket to the changes after cursor, the last seq
   // its client heard. It waits for its scope before it catches up.
   static resume(socket: Socket, cursor: number): SocketSubscriber {
-    return SocketSubscriber.#start(socket, cursor, 'waiting');
+    return SocketSubscriber.#start(socket, cursor, 'waiting', EMPTY_SCOPE);
   }
 
-  static #start(socket: Socket, cursor: number, phase: Phase): SocketSubscriber {
+  static #start(
+    socket: Socket,
+    cursor: number,
+    phase: Phase,
+    scope: ChangeScope,
+  ): SocketSubscriber {
     const subscriber = new SocketSubscriber(socket);
-    subscriber.#save({ scope: EMPTY_SCOPE, cursor, phase });
+    subscriber.#save({ scope, cursor, phase });
     return subscriber;
   }
 
