@@ -1,12 +1,31 @@
 // The run-time schema migrator of blanc-store-d1 0.3.0, copied from
-// worker/src/repositories/d1/{schema,migrations,listNames}.ts at 1a01c85 with
-// only the imports changed. Until a deploy replaces it, a 0.3.0 Worker runs
-// this on the first request of every new instance, so the tests run it
-// against the database the migrations leave.
+// worker/src/repositories/d1/{schema,migrations,listNames}.ts and
+// worker/src/domain/fold.ts at 1a01c85 into one file. Only the imports
+// between those files, every export except D1SchemaMigrator, and its
+// `implements SchemaMigrator` were dropped. Until a deploy replaces it, a
+// 0.3.0 Worker runs this on the first request of every new instance, so the
+// tests run it against the database the migrations leave.
 
 import { z } from 'zod';
-import { foldCase } from '../../src/domain/fold.ts';
 
+const ASCII_ONLY = /^[\x00-\x7f]*$/;
+
+function foldCase(text: string): string {
+  if (ASCII_ONLY.test(text)) return text.toLowerCase();
+  return Array.from(text, foldCodePoint).join('');
+}
+
+function foldCodePoint(character: string): string {
+  const upper = character.toUpperCase();
+  const base = isSingleCodePoint(upper) ? upper : character;
+  const lower = base.toLowerCase();
+  return isSingleCodePoint(lower) ? lower : character;
+}
+
+function isSingleCodePoint(text: string): boolean {
+  const first = text.codePointAt(0);
+  return first !== undefined && text.length === (first > 0xffff ? 2 : 1);
+}
 
 const nameRow = z.object({ id: z.number(), name: z.string() });
 
