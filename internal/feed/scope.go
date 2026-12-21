@@ -9,23 +9,23 @@ type Scope struct {
 	ListIDs  []int64 `json:"list_ids"`
 }
 
-type Change struct {
-	Entity string `json:"entity"`
-	Op     string `json:"op"`
-	ListID int64  `json:"list_id"`
-	Ref    string `json:"ref"`
+// route holds the fields of a change that decide who hears it. The change
+// itself is passed on to blanc as the Worker sent it.
+type route struct {
+	Entity         string `json:"entity"`
+	Op             string `json:"op"`
+	ListID         int64  `json:"list_id"`
+	PreviousListID int64  `json:"previous_list_id"`
 }
 
-const (
-	entityItem = "item"
-	opResync   = "resync"
-)
+const entityItem = "item"
 
-func (c Change) inScope(scope Scope) bool {
-	if c.Op == opResync || c.Entity != entityItem {
+func (r route) inScope(scope Scope) bool {
+	if r.Entity != entityItem || scope.AllLists {
 		return true
 	}
-	return scope.AllLists || slices.Contains(scope.ListIDs, c.ListID)
+	return slices.Contains(scope.ListIDs, r.ListID) ||
+		(r.PreviousListID != 0 && slices.Contains(scope.ListIDs, r.PreviousListID))
 }
 
 func (s Scope) forWorker() (sent Scope, widened bool) {

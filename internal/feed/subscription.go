@@ -9,8 +9,8 @@ import (
 )
 
 type eventParams struct {
-	SubscriptionID string `json:"subscription_id"`
-	Change         Change `json:"change"`
+	SubscriptionID string          `json:"subscription_id"`
+	Change         json.RawMessage `json:"change"`
 }
 
 type subscription struct {
@@ -21,11 +21,14 @@ type subscription struct {
 	cancel context.CancelFunc
 
 	scopeDirty chan struct{}
+	// wait is the delay before the next reconnect attempt.
+	wait time.Duration
 
 	mu      sync.Mutex
 	conn    Conn
 	scope   Scope
 	widened bool
+	cursor  Cursor
 }
 
 func newSubscription(hub *Hub, id string) *subscription {
@@ -40,17 +43,20 @@ func newSubscription(hub *Hub, id string) *subscription {
 }
 
 func (s *subscription) start(conn Conn) {
-	s.attach(conn)
+	s.attach(conn, Cursor{})
 	go s.sendScopes()
 	go s.run()
 }
 
-func (s *subscription) attach(conn Conn) {
+// attach starts using conn, which was dialled from cursor from. The Worker
+// waits for the scope of a connection that resumes before it sends what was
+// missed, so the scope is sent then even when it is empty.
+func (s *subscription) attach(conn Conn, from Cursor) {
 	s.mu.Lock()
 	s.conn = conn
 	hasScope := s.scope.AllLists || len(s.scope.ListIDs) > 0
 	s.mu.Unlock()
-	if hasScope {
+	if from.Known || hasScope {
 		s.markScopeDirty()
 	}
 }
@@ -107,24 +113,24 @@ func (s *subscription) sendScope() {
 	s.log.Debug("scope sent", "all_lists", sent.AllLists, "list_ids", len(sent.ListIDs))
 }
 
-func (s *subscription) wanted(change Change) bool {
+func (s *subscription) wanted(r route) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.widened || change.inScope(s.scope)
+	return !s.widened || r.inScope(s.scope)
 }
 
 func (s *subscription) run() {
 	defer s.hub.wg.Done()
 	defer s.detach()
 	for {
+		connected := time.Now()
 		s.pump()
 		if s.ctx.Err() != nil {
 			return
 		}
-		if !s.reconnect() {
+		if !s.reconnect(time.Since(connected)) {
 			return
 		}
-		s.emit(Change{Op: opResync})
 	}
 }
 
@@ -150,40 +156,68 @@ func (s *subscription) pump() {
 			}
 			return
 		}
-		var change Change
-		if err := json.Unmarshal(payload, &change); err != nil || change.Entity == "" {
-			s.log.Warn("unreadable change from the Worker; asking the host to reload", "error", err)
-			s.emit(Change{Op: opResync})
-			continue
-		}
-		if s.wanted(change) {
-			s.emit(change)
-		}
+		s.receive(payload)
 	}
 }
 
-func (s *subscription) reconnect() bool {
+func (s *subscription) receive(payload []byte) {
+	msg, r, err := parseMessage(payload)
+	if err != nil {
+		s.log.Warn("unreadable message from the Worker; asking the host to reload", "error", err)
+		s.emit(json.RawMessage(resyncChange))
+		return
+	}
+	switch {
+	case msg.Resync:
+		s.log.Info("the Worker no longer has the changes this subscription missed; asking the host to reload")
+		s.emit(json.RawMessage(resyncChange))
+	case msg.Change != nil && s.wanted(r):
+		s.emit(msg.Change)
+	}
+	s.mu.Lock()
+	s.cursor = Cursor{Seq: *msg.Seq, Known: true}
+	s.mu.Unlock()
+}
+
+// reconnect dials until the feed answers. It tries at once after a
+// connection that held for a while, and backs off while connections keep
+// failing. A subscription that never learned where it was cannot resume, so
+// it asks the host to reload.
+func (s *subscription) reconnect(held time.Duration) bool {
 	s.detach()
-	var wait time.Duration
+	if held >= s.hub.backoff.Initial {
+		s.wait = 0
+	}
+	s.mu.Lock()
+	from := s.cursor
+	s.mu.Unlock()
 	for attempt := 1; ; attempt++ {
-		wait = s.hub.backoff.next(wait)
-		select {
-		case <-s.ctx.Done():
-			return false
-		case <-time.After(wait):
+		if s.wait > 0 {
+			select {
+			case <-s.ctx.Done():
+				return false
+			case <-time.After(s.wait):
+			}
 		}
-		conn, err := s.hub.dialer.Dial(s.ctx, Cursor{})
+		conn, err := s.hub.dialer.Dial(s.ctx, from)
+		s.wait = s.hub.backoff.next(s.wait)
 		if err != nil {
-			s.log.Warn("change feed not reachable", "attempt", attempt, "retry_in", s.hub.backoff.next(wait), "error", err)
+			if s.ctx.Err() != nil {
+				return false
+			}
+			s.log.Warn("change feed not reachable", "attempt", attempt, "retry_in", s.wait, "error", err)
 			continue
 		}
-		s.attach(conn)
-		s.log.Info("change feed restored", "attempt", attempt)
+		s.attach(conn, from)
+		s.log.Info("change feed restored", "attempt", attempt, "resumed", from.Known)
+		if !from.Known {
+			s.emit(json.RawMessage(resyncChange))
+		}
 		return true
 	}
 }
 
-func (s *subscription) emit(change Change) {
+func (s *subscription) emit(change json.RawMessage) {
 	params := eventParams{SubscriptionID: s.id, Change: change}
 	if err := s.hub.notifier.Notify("changes.event", params); err != nil {
 		s.log.Error("change not delivered to blanc", "error", err)
