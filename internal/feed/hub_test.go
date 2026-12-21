@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -67,13 +68,14 @@ type fakeDialer struct {
 	conns    chan *fakeConn
 	failures int
 	dials    int
+	cursors  []feed.Cursor
 	gate     chan struct{}
 	block    bool
 }
 
 func newFakeDialer() *fakeDialer { return &fakeDialer{conns: make(chan *fakeConn, 16)} }
 
-func (d *fakeDialer) Dial(ctx context.Context, _ feed.Cursor) (feed.Conn, error) {
+func (d *fakeDialer) Dial(ctx context.Context, from feed.Cursor) (feed.Conn, error) {
 	d.mu.Lock()
 	block := d.block
 	d.mu.Unlock()
@@ -84,6 +86,7 @@ func (d *fakeDialer) Dial(ctx context.Context, _ feed.Cursor) (feed.Conn, error)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.dials++
+	d.cursors = append(d.cursors, from)
 	if d.failures > 0 {
 		d.failures--
 		return nil, errors.New("the Worker is unreachable")
@@ -94,9 +97,23 @@ func (d *fakeDialer) Dial(ctx context.Context, _ feed.Cursor) (feed.Conn, error)
 	return conn, nil
 }
 
+type change struct {
+	Entity         string          `json:"entity"`
+	Op             string          `json:"op"`
+	ListID         int64           `json:"list_id"`
+	Ref            string          `json:"ref"`
+	PreviousListID int64           `json:"previous_list_id"`
+	Item           json.RawMessage `json:"item"`
+}
+
 type event struct {
-	SubscriptionID string      `json:"subscription_id"`
-	Change         feed.Change `json:"change"`
+	SubscriptionID string `json:"subscription_id"`
+	Change         change `json:"change"`
+}
+
+// changeAt is a message of the Worker carrying a change with its seq.
+func changeAt(seq int, change string) []byte {
+	return []byte(`{"seq":` + strconv.Itoa(seq) + `,"change":` + change + `}`)
 }
 
 type recorder struct{ events chan event }
@@ -183,17 +200,29 @@ func (c *fakeConn) nextWrite(t *testing.T) feed.Scope {
 	return scope
 }
 
-func TestChangesFromTheWorkerReachBlancWithTheSubscriptionID(t *testing.T) {
+func TestChangesFromTheWorkerReachBlancWithTheSubscriptionIDAndTheirRecords(t *testing.T) {
 	hub, dialer, rec := newHub(t)
 	conn := subscribe(t, hub, dialer, "sub-1")
 
-	conn.incoming <- []byte(`{"entity":"item","op":"created","list_id":3,"ref":"9"}`)
+	conn.incoming <- changeAt(1, `{"entity":"item","op":"created","list_id":3,"ref":"9","item":{"id":9,"title":"x"}}`)
 
 	got := rec.next(t)
-	want := feed.Change{Entity: "item", Op: "created", ListID: 3, Ref: "9"}
-	if got.SubscriptionID != "sub-1" || got.Change != want {
+	if got.SubscriptionID != "sub-1" || got.Change.Op != "created" || got.Change.ListID != 3 || string(got.Change.Item) != `{"id":9,"title":"x"}` {
 		t.Errorf("event = %+v", got)
 	}
+}
+
+func TestAPositionOrAResyncFromTheWorkerIsHandledHere(t *testing.T) {
+	hub, dialer, rec := newHub(t)
+	conn := subscribe(t, hub, dialer, "sub-1")
+
+	conn.incoming <- []byte(`{"seq":4}`)
+	conn.incoming <- []byte(`{"seq":9,"resync":true}`)
+
+	if got := rec.next(t); got.Change.Op != "resync" {
+		t.Errorf("event = %+v, want a resync", got)
+	}
+	rec.none(t)
 }
 
 func TestEachSubscriptionHasItsOwnConnection(t *testing.T) {
@@ -201,8 +230,8 @@ func TestEachSubscriptionHasItsOwnConnection(t *testing.T) {
 	first := subscribe(t, hub, dialer, "sub-1")
 	second := subscribe(t, hub, dialer, "sub-2")
 
-	second.incoming <- []byte(`{"entity":"list","op":"updated","list_id":1,"ref":"1"}`)
-	first.incoming <- []byte(`{"entity":"list","op":"deleted","list_id":2,"ref":"2"}`)
+	second.incoming <- changeAt(1, `{"entity":"list","op":"updated","list_id":1,"ref":"1"}`)
+	first.incoming <- changeAt(2, `{"entity":"list","op":"deleted","list_id":2,"ref":"2"}`)
 
 	seen := map[string]string{}
 	for i := 0; i < 2; i++ {
@@ -249,7 +278,7 @@ func TestADuplicateIDIsRefusedAndKeepsTheFirstSubscription(t *testing.T) {
 	if err := hub.Subscribe(context.Background(), "sub-1"); !errors.Is(err, feed.ErrDuplicate) {
 		t.Fatalf("second Subscribe = %v, want ErrDuplicate", err)
 	}
-	conn.incoming <- []byte(`{"entity":"list","op":"created","list_id":1,"ref":"1"}`)
+	conn.incoming <- changeAt(1, `{"entity":"list","op":"created","list_id":1,"ref":"1"}`)
 	rec.next(t)
 	if dialer.dials != 1 {
 		t.Errorf("dials = %d, want 1", dialer.dials)
@@ -266,11 +295,14 @@ func TestAFailedConnectionFreesTheID(t *testing.T) {
 	subscribe(t, hub, dialer, "sub-1")
 }
 
-func TestALostConnectionIsRestoredWithItsScopeAndAResync(t *testing.T) {
+func TestALostConnectionResumesAfterTheLastSeqWithItsScopeAndNoResync(t *testing.T) {
 	hub, dialer, rec := newHub(t)
 	first := subscribe(t, hub, dialer, "sub-1")
 	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{7}})
 	first.nextWrite(t)
+	first.incoming <- []byte(`{"seq":3}`)
+	first.incoming <- changeAt(5, `{"entity":"list","op":"created","list_id":2,"ref":"2"}`)
+	rec.next(t)
 
 	first.drop()
 	second := nextConn(t, dialer)
@@ -278,8 +310,56 @@ func TestALostConnectionIsRestoredWithItsScopeAndAResync(t *testing.T) {
 	if got := second.nextWrite(t); len(got.ListIDs) != 1 || got.ListIDs[0] != 7 {
 		t.Errorf("scope after reconnecting = %+v", got)
 	}
+	dialer.mu.Lock()
+	cursors := append([]feed.Cursor(nil), dialer.cursors...)
+	dialer.mu.Unlock()
+	if want := []feed.Cursor{{}, {Seq: 5, Known: true}}; len(cursors) != 2 || cursors[0] != want[0] || cursors[1] != want[1] {
+		t.Errorf("dialled from %+v, want %+v", cursors, want)
+	}
+	rec.none(t)
+}
+
+func TestAResumingConnectionSendsItsScopeEvenWhenItIsEmpty(t *testing.T) {
+	hub, dialer, _ := newHub(t)
+	first := subscribe(t, hub, dialer, "sub-1")
+	first.incoming <- []byte(`{"seq":3}`)
+	time.Sleep(20 * time.Millisecond)
+
+	first.drop()
+	second := nextConn(t, dialer)
+
+	if got := string(second.nextRaw(t)); got != `{"all_lists":false,"list_ids":[]}` {
+		t.Errorf("scope sent = %s", got)
+	}
+}
+
+func TestAConnectionLostBeforeItsPositionArrivedAsksBlancToReload(t *testing.T) {
+	hub, dialer, rec := newHub(t)
+	first := subscribe(t, hub, dialer, "sub-1")
+
+	first.drop()
+	nextConn(t, dialer)
+
 	if got := rec.next(t); got.Change.Op != "resync" || got.SubscriptionID != "sub-1" {
 		t.Errorf("event after reconnecting = %+v, want a resync", got)
+	}
+}
+
+func TestTheFirstReconnectAfterAConnectionThatHeldIsImmediate(t *testing.T) {
+	dialer := newFakeDialer()
+	rec := recorder{events: make(chan event, 64)}
+	slow := feed.Backoff{Initial: 100 * time.Millisecond, Max: time.Hour}
+	hub := feed.NewHub(slog.New(slog.NewTextHandler(io.Discard, nil)), dialer, rec, slow)
+	t.Cleanup(hub.Close)
+	first := subscribe(t, hub, dialer, "sub-1")
+	time.Sleep(150 * time.Millisecond)
+
+	started := time.Now()
+	first.drop()
+	nextConn(t, dialer)
+
+	if took := time.Since(started); took >= slow.Initial {
+		t.Errorf("reconnecting took %v", took)
 	}
 }
 
@@ -303,14 +383,16 @@ func TestReconnectingKeepsTryingWhileTheWorkerIsDown(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableChangeAsksBlancToReload(t *testing.T) {
+func TestAnUnreadableMessageAsksBlancToReload(t *testing.T) {
 	hub, dialer, rec := newHub(t)
 	conn := subscribe(t, hub, dialer, "sub-1")
 
-	conn.incoming <- []byte(`not json`)
+	for _, payload := range []string{`not json`, `{"change":{"entity":"list"}}`, `{"seq":1,"change":"x"}`} {
+		conn.incoming <- []byte(payload)
 
-	if got := rec.next(t); got.Change.Op != "resync" {
-		t.Errorf("event = %+v", got)
+		if got := rec.next(t); got.Change.Op != "resync" {
+			t.Errorf("%s: event = %+v", payload, got)
+		}
 	}
 }
 
@@ -347,8 +429,12 @@ func TestAScopeLargerThanTheWorkerAcceptsWatchesEverythingAndFiltersHere(t *test
 	if got := conn.nextWrite(t); !got.AllLists {
 		t.Fatalf("scope sent = %+v, want all lists", got)
 	}
-	conn.incoming <- []byte(`{"entity":"item","op":"created","list_id":9999,"ref":"1"}`)
-	conn.incoming <- []byte(`{"entity":"item","op":"created","list_id":5,"ref":"2"}`)
+	conn.incoming <- changeAt(1, `{"entity":"item","op":"created","list_id":9999,"ref":"1"}`)
+	conn.incoming <- changeAt(2, `{"entity":"item","op":"updated","list_id":9998,"ref":"2","previous_list_id":5}`)
+	conn.incoming <- changeAt(3, `{"entity":"item","op":"created","list_id":5,"ref":"3"}`)
+	if got := rec.next(t); got.Change.PreviousListID != 5 {
+		t.Errorf("event = %+v, want the move out of the watched list", got)
+	}
 	if got := rec.next(t); got.Change.ListID != 5 {
 		t.Errorf("event = %+v, want only the watched list", got)
 	}

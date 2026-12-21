@@ -473,9 +473,9 @@ func TestSubscribeOpensTheFeedAndRepliesWithTheID(t *testing.T) {
 	if err != nil || string(result) != `{"subscription_id":"sub-1"}` {
 		t.Fatalf("result %q, err %v", result, err)
 	}
-	f.remote.sockets[0].incoming <- []byte(`{"entity":"list","op":"created","list_id":1,"ref":"1"}`)
+	f.remote.sockets[0].incoming <- []byte(`{"seq":3,"change":{"entity":"list","op":"created","list_id":1,"ref":"1","list":{"id":1}}}`)
 	got := <-f.sent
-	want := `{"subscription_id":"sub-1","change":{"entity":"list","op":"created","list_id":1,"ref":"1"}}`
+	want := `{"subscription_id":"sub-1","change":{"entity":"list","op":"created","list_id":1,"ref":"1","list":{"id":1}}}`
 	if got.method != "changes.event" || got.params != want {
 		t.Errorf("notification = %+v", got)
 	}
