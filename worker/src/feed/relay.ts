@@ -10,8 +10,9 @@ export interface RelayTarget {
   readonly after: number;
   // goal is a seq the log is known to have reached.
   readonly goal: number;
-  // lost tells the target that the log can no longer say what came after.
-  lost(window: LogWindow): void;
+  // lost tells the target that the log can no longer say what came after;
+  // goal is the goal the read was issued for.
+  lost(window: LogWindow, goal: number): void;
   pass(changes: readonly EncodedChange[]): void;
   // more tells, after a read, whether to read again; full tells whether the
   // read returned as many changes as it could.
@@ -27,7 +28,7 @@ export async function relay(log: ChangeLog, target: RelayTarget): Promise<void> 
     const goal = target.goal;
     const window = await log.read(after, BATCH_SIZE);
     full = window.changes.length === BATCH_SIZE;
-    if (lostTrack(window, after, goal)) target.lost(window);
+    if (lostTrack(window, after, goal)) target.lost(window, goal);
     else target.pass(encode(window.changes));
   } while (target.more(full));
 }

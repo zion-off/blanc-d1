@@ -3,8 +3,8 @@ import { relay } from './relay.ts';
 import type { EncodedChange, Subscriber } from './subscriber.ts';
 
 // RelayPosition is how far the change log has got: known is the highest seq
-// a write announced, delivered the seq up to which every change was relayed
-// to the live subscribers.
+// the log is known to have reached, delivered the seq up to which every
+// change was relayed to the live subscribers.
 export type RelayPosition = { known: number; delivered: number };
 
 export interface PositionStore {
@@ -75,7 +75,7 @@ export class ChangePump {
       get goal() {
         return position.known;
       },
-      lost: (window) => this.#resyncAll(window),
+      lost: (window, goal) => this.#resyncAll(window, goal),
       pass: (changes) => this.#relay(changes),
       more: (full) => full || position.delivered < position.known,
     });
@@ -89,14 +89,18 @@ export class ChangePump {
     console.debug('changes relayed', { count: changes.length, through: last.seq });
   }
 
-  #resyncAll(window: LogWindow): void {
+  // #resyncAll starts the live subscribers over at the head of the log. If a
+  // write announced while the read was in flight raised known past the
+  // read's goal, known keeps it, so the next read relays that write.
+  #resyncAll(window: LogWindow, goal: number): void {
     console.warn('the change log lost changes before they were relayed; asking for a resync', {
       delivered: this.#position.delivered,
       trimmed_through: window.trimmedThrough,
       head: window.head,
     });
     for (const subscriber of this.#audience.live()) subscriber.resync(window.head);
-    this.#position.known = window.head;
+    const announced = this.#position.known > goal ? this.#position.known : 0;
+    this.#position.known = Math.max(announced, window.head);
     this.#position.delivered = window.head;
     this.#store.save(this.#position);
   }
