@@ -1,4 +1,4 @@
-import { alreadyExists, inUse } from '../../domain/errors.ts';
+import { alreadyExists, inUse, notFound } from '../../domain/errors.ts';
 import { z } from 'zod';
 import {
   statusRecordSchema,
@@ -7,7 +7,9 @@ import {
   type StatusRepository,
 } from '../../domain/status.ts';
 import { isForeignKeyViolation, isUniqueViolation } from './constraints.ts';
-import { execute, queryAll, queryExisting, queryOne, requireChange } from './query.ts';
+import type { Written } from '../../domain/written.ts';
+import { queryAll, queryExisting, queryOne, rowsOf } from './query.ts';
+import { commit } from './write.ts';
 
 const statusRow = statusRecordSchema.extend({
   builtin: z.number().transform((value) => value !== 0),
@@ -24,7 +26,7 @@ export class D1StatusRepository implements StatusRepository {
     this.#db = db;
   }
 
-  async create(status: NewStatus): Promise<Status> {
+  async create(status: NewStatus): Promise<Written<Status>> {
     const statement = this.#db
       .prepare(
         `INSERT INTO statuses (key, name, category, builtin, position)
@@ -33,7 +35,8 @@ export class D1StatusRepository implements StatusRepository {
       )
       .bind(status.key, status.name, status.category);
     try {
-      return await queryOne(statement, statusRow);
+      const { results, seq } = await commit(this.#db, [statement]);
+      return { value: rowsOf(results[0], statusRow)[0]!, seq };
     } catch (error) {
       if (isUniqueViolation(error)) throw alreadyExists('status', status.key);
       throw error;
@@ -56,20 +59,26 @@ export class D1StatusRepository implements StatusRepository {
     );
   }
 
-  async delete(key: string): Promise<void> {
-    let changes: number;
+  async delete(key: string): Promise<Written<null>> {
+    let committed;
     try {
-      changes = await execute(this.#db.prepare('DELETE FROM statuses WHERE key = ?').bind(key));
+      committed = await commit(this.#db, [
+        this.#db.prepare('DELETE FROM statuses WHERE key = ?').bind(key),
+      ]);
     } catch (error) {
       if (isForeignKeyViolation(error)) throw await this.#usedBy(key);
       throw error;
     }
-    requireChange(changes, 'status', key);
+    if (committed.results[0]?.meta.changes === 0) throw notFound('status', key);
+    return { value: null, seq: committed.seq };
   }
 
-  async seed(statuses: readonly Status[]): Promise<number> {
-    if (statuses.length === 0) return 0;
-    const results = await this.#db.batch(
+  // seed inserts the statuses that are missing. Its seq is null when every
+  // status was already there.
+  async seed(statuses: readonly Status[]): Promise<Written<null>> {
+    if (statuses.length === 0) return { value: null, seq: null };
+    const { results, seq } = await commit(
+      this.#db,
       statuses.map((status) =>
         this.#db
           .prepare(
@@ -79,7 +88,8 @@ export class D1StatusRepository implements StatusRepository {
           .bind(status.key, status.name, status.category, status.position),
       ),
     );
-    return results.reduce((inserted, result) => inserted + result.meta.changes, 0);
+    const inserted = results.reduce((count, result) => count + result.meta.changes, 0);
+    return { value: null, seq: inserted > 0 ? seq : null };
   }
 
   async #usedBy(key: string) {

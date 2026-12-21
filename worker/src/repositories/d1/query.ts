@@ -42,6 +42,9 @@ export async function queryExisting<S extends z.ZodType>(
   return row;
 }
 
-export function requireChange(changes: number, entity: Entity, ref: string | number): void {
-  if (changes === 0) throw notFound(entity, ref);
+export function rowsOf<S extends z.ZodType>(
+  result: D1Result | undefined,
+  schema: S,
+): z.output<S>[] {
+  return z.array(schema).parse(result?.results ?? []);
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_LIST_VALUES, MAX_NAME_LENGTH } from './fields.ts';
+import type { Written } from './written.ts';
 
 export const categorySchema = z.enum(['open', 'active', 'closed']);
 
@@ -28,9 +29,9 @@ export type NewStatus = z.output<typeof newStatusSchema>;
 export const builtinStatusesSchema = z.array(statusSchema).max(MAX_LIST_VALUES);
 
 export interface StatusRepository {
-  create(status: NewStatus): Promise<Status>;
+  create(status: NewStatus): Promise<Written<Status>>;
   get(key: string): Promise<Status>;
   all(): Promise<Status[]>;
-  delete(key: string): Promise<void>;
-  seed(statuses: readonly Status[]): Promise<number>;
+  delete(key: string): Promise<Written<null>>;
+  seed(statuses: readonly Status[]): Promise<Written<null>>;
 }

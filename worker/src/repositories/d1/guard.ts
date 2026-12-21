@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { conflict, notFound } from '../../domain/errors.ts';
 import { sameInstant } from '../../domain/instant.ts';
-import { execute, queryFirst } from './query.ts';
+import { queryFirst } from './query.ts';
+import { commit } from './write.ts';
 
 const storedRow = z.object({ updated_at: z.string() });
 
@@ -13,19 +14,21 @@ export async function updateIfUnchanged(
   id: number,
   expectedUpdatedAt: string,
   attempt: (expectedUpdatedAt: string) => D1PreparedStatement,
-): Promise<void> {
-  if ((await execute(attempt(expectedUpdatedAt))) > 0) return;
+): Promise<number> {
+  const first = await commit(db, [attempt(expectedUpdatedAt)]);
+  if (first.results[0]!.meta.changes > 0) return first.seq;
 
   const stored = await queryFirst(
     db.prepare(`SELECT updated_at FROM ${TABLES[entity]} WHERE id = ?`).bind(id),
     storedRow,
   );
   if (stored === null) throw notFound(entity, id);
-  if (
-    !sameInstant(stored.updated_at, expectedUpdatedAt) ||
-    (await execute(attempt(stored.updated_at))) === 0
-  ) {
+  const second = sameInstant(stored.updated_at, expectedUpdatedAt)
+    ? await commit(db, [attempt(stored.updated_at)])
+    : null;
+  if (second === null || second.results[0]!.meta.changes === 0) {
     console.warn('stale write refused', { entity, id });
     throw conflict(entity, id);
   }
+  return second.seq;
 }

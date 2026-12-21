@@ -10,9 +10,11 @@ import {
   type ListUpdate,
   type NewList,
 } from '../../domain/list.ts';
+import type { Written } from '../../domain/written.ts';
 import { AUTHORSHIP_COLUMNS, authorshipRow, serializeMeta } from './authorship.ts';
 import { isUniqueViolation } from './constraints.ts';
-import { execute, queryAll, queryExisting, queryFirst, queryOne, requireChange } from './query.ts';
+import { queryAll, queryExisting, queryFirst, rowsOf } from './query.ts';
+import { commit } from './write.ts';
 
 const flag = z.number().transform((value) => value !== 0);
 
@@ -47,7 +49,7 @@ export class D1ListRepository implements ListRepository {
     this.#db = db;
   }
 
-  async create(list: NewList): Promise<List> {
+  async create(list: NewList): Promise<Written<List>> {
     const statement = this.#db
       .prepare(
         `INSERT INTO lists (name, name_fold, assignee, archived, created_at, updated_at, ${AUTHORSHIP_COLUMNS})
@@ -65,7 +67,8 @@ export class D1ListRepository implements ListRepository {
         serializeMeta(list.meta),
       );
     try {
-      return await queryOne(statement, listRow);
+      const { results, seq } = await commit(this.#db, [statement]);
+      return { value: rowsOf(results[0], listRow)[0]!, seq };
     } catch (error) {
       if (isUniqueViolation(error)) throw alreadyExists('list', list.name);
       throw error;
@@ -102,7 +105,7 @@ export class D1ListRepository implements ListRepository {
   // caller may write that instant with other digits than the stored value,
   // so a refused attempt compares the two as instants and tries once more
   // with the stored value.
-  async update(list: ListUpdate, expectedUpdatedAt: string): Promise<List> {
+  async update(list: ListUpdate, expectedUpdatedAt: string): Promise<Written<List>> {
     try {
       const first = await this.#updateIf(list, expectedUpdatedAt);
       if (first !== null) return first;
@@ -125,14 +128,17 @@ export class D1ListRepository implements ListRepository {
     }
   }
 
-  async delete(id: number): Promise<void> {
-    const changes = await execute(this.#db.prepare('DELETE FROM lists WHERE id = ?').bind(id));
-    requireChange(changes, 'list', id);
+  async delete(id: number): Promise<Written<null>> {
+    const { results, seq } = await commit(this.#db, [
+      this.#db.prepare('DELETE FROM lists WHERE id = ?').bind(id),
+    ]);
+    if (results[0]?.meta.changes === 0) throw notFound('list', id);
+    return { value: null, seq };
   }
 
   // updateIf writes list if its stored updated_at is expected, and answers
   // null otherwise.
-  #updateIf(list: ListUpdate, expected: string): Promise<List | null> {
+  async #updateIf(list: ListUpdate, expected: string): Promise<Written<List> | null> {
     const statement = this.#db
       .prepare(
         `UPDATE lists SET name = ?, name_fold = ?, assignee = ?, archived = ?, updated_at = ?,
@@ -149,6 +155,8 @@ export class D1ListRepository implements ListRepository {
         list.id,
         expected,
       );
-    return queryFirst(statement, listRow);
+    const { results, seq } = await commit(this.#db, [statement]);
+    const [row] = rowsOf(results[0], listRow);
+    return row === undefined ? null : { value: row, seq };
   }
 }
