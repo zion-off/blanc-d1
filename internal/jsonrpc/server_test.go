@@ -227,6 +227,29 @@ func TestASlowRequestDoesNotBlockALaterOne(t *testing.T) {
 	}
 }
 
+func TestARequestForAMethodNamedInOrderIsHandledBeforeAnythingSentAfterIt(t *testing.T) {
+	release := make(chan struct{})
+	p, _ := startServer(t, jsonrpc.Server{
+		Handler: handlerFunc(func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+			if method == "subscribe" {
+				<-release
+			}
+			return echo(ctx, method, params)
+		}),
+		InOrder: []string{"subscribe"},
+	})
+
+	time.AfterFunc(50*time.Millisecond, func() { close(release) })
+	p.send(`{"jsonrpc":"2.0","id":1,"method":"subscribe"}` + "\n" + `{"jsonrpc":"2.0","id":2,"method":"read"}`)
+
+	if first := p.read(); first["id"] != float64(1) {
+		t.Errorf("the request sent after the ordered one was answered first: %v", first)
+	}
+	if second := p.read(); second["id"] != float64(2) {
+		t.Errorf("then the later one, got %v", second)
+	}
+}
+
 func TestACancelNotificationStopsTheRequest(t *testing.T) {
 	started := make(chan struct{})
 	p := start(t, func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
