@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DomainError } from '../src/domain/errors.ts';
 import { latest, microsecondAfter } from '../src/domain/instant.ts';
-import type { ItemInput } from '../src/domain/item.ts';
-import { planCreate, type Snapshot, type StoredItem } from '../src/domain/itemPlan.ts';
+import type { ItemUpdate } from '../src/domain/item.ts';
+import { planCreate, planUpdates, type Snapshot, type StoredItem } from '../src/domain/itemPlan.ts';
 
 const T0 = '2026-01-01T00:00:00Z';
 const T1 = '2026-01-01T00:00:01Z';
@@ -24,17 +24,21 @@ function snapshot(lists: Record<number, [number, string][]>, statuses = ['todo']
   return { lists: byList, items, statuses: new Set(statuses) };
 }
 
-const input: ItemInput = {
-  title: 'item',
-  notes: '',
-  status: 'todo',
-  assignee: '',
-  meta: {},
-  created_by: 'alice',
-  updated_by: 'alice',
-  created_at: T0,
-  updated_at: T1,
-};
+function update(id: number, extra: Partial<ItemUpdate> = {}): ItemUpdate {
+  return {
+    id,
+    expected_updated_at: T0,
+    title: `item ${id}`,
+    notes: '',
+    status: 'todo',
+    assignee: '',
+    meta: {},
+    created_by: 'alice',
+    updated_by: 'alice',
+    updated_at: T1,
+    ...extra,
+  };
+}
 
 function failure(run: () => unknown): DomainError {
   try {
@@ -46,8 +50,33 @@ function failure(run: () => unknown): DomainError {
   assert.fail('expected a domain error');
 }
 
+describe('planUpdates', () => {
+  it('names the entry with an unknown item, a stale time, an unknown status or a bad placement', () => {
+    const state = snapshot({
+      1: [
+        [1, 'a0'],
+        [2, 'a1'],
+      ],
+    });
+    const cases: [ItemUpdate, string][] = [
+      [update(9), 'not_found'],
+      [update(1, { expected_updated_at: T1 }), 'conflict'],
+      [update(1, { status: 'nope' }), 'invalid'],
+      [update(1, { list_id: 4 }), 'invalid'],
+      [update(1, { placement: { position: 'sideways' } }), 'invalid'],
+      [update(1, { placement: { position: 'before', anchor_id: 8 } }), 'invalid'],
+    ];
+
+    for (const [entry, kind] of cases) {
+      const error = failure(() => planUpdates([update(2), entry], state));
+      assert.deepEqual([error.kind, error.entry], [kind, { index: 1, id: entry.id }]);
+    }
+  });
+});
+
 describe('planCreate', () => {
   it('refuses a missing list for the whole request and a missing status for its entry', () => {
+    const input = { ...update(0), created_at: T0 };
     const missingList = failure(() => planCreate(2, { position: 'bottom' }, [input], snapshot({})));
     const missingStatus = failure(() =>
       planCreate(
