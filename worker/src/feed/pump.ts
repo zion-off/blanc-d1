@@ -1,10 +1,10 @@
-import type { Change, ChangeLog } from '../domain/change.ts';
+import type { ChangeLog, RecordedChange } from '../domain/change.ts';
 
 export const BATCH_SIZE = 500;
 
 export interface Audience {
   size(): number;
-  deliver(changes: readonly Change[]): void;
+  deliver(changes: readonly RecordedChange[]): void;
 }
 
 const EVERYTHING = Number.MAX_SAFE_INTEGER;
@@ -19,6 +19,11 @@ export class ChangePump {
   constructor(log: ChangeLog, audience: Audience) {
     this.#log = log;
     this.#audience = audience;
+  }
+
+  // cursor is the seq up to which every change was delivered.
+  get cursor(): number {
+    return this.#cursor;
   }
 
   poke(): Promise<void> {
@@ -46,7 +51,7 @@ export class ChangePump {
       full = batch.length === BATCH_SIZE;
       const last = batch.at(-1);
       if (last === undefined) continue;
-      this.#audience.deliver(batch.map(({ change }) => change));
+      this.#audience.deliver(batch);
       this.#cursor = last.seq;
       await this.#log.discardThrough(last.seq);
       console.debug('changes relayed', { count: batch.length, through: last.seq });

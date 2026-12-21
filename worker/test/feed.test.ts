@@ -15,7 +15,6 @@ import {
   MAX_META_VALUE_LENGTH,
 } from '../src/domain/authorship.ts';
 import { MAX_NAME_LENGTH, MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from '../src/domain/fields.ts';
-import { fanOut, type Peer } from '../src/feed/fanOut.ts';
 import { BATCH_SIZE, ChangePump } from '../src/feed/pump.ts';
 import { encode, SocketSubscriber, type Socket } from '../src/feed/subscriber.ts';
 
@@ -227,54 +226,13 @@ describe('SocketSubscriber', () => {
   });
 });
 
-describe('fanOut', () => {
-  function peer(scope: ChangeScope, fail = false): Peer & { got: Change[]; closed: boolean } {
-    const got: Change[] = [];
-    return {
-      scope,
-      got,
-      closed: false,
-      send(payload) {
-        if (fail) throw new Error('socket closed');
-        got.push(JSON.parse(payload));
-      },
-      close() {
-        this.closed = true;
-      },
-    };
-  }
-
-  it('sends each peer only the changes in its scope, in order', () => {
-    const narrow = peer({ all_lists: false, list_ids: [1] });
-    const wide = peer({ all_lists: true, list_ids: [] });
-    const none = peer(EMPTY_SCOPE);
-
-    const sent = fanOut([narrow, wide, none], [item(1), item(2), list(3)]);
-
-    assert.deepEqual(narrow.got, [item(1), list(3)]);
-    assert.deepEqual(wide.got, [item(1), item(2), list(3)]);
-    assert.deepEqual(none.got, [list(3)]);
-    assert.equal(sent, 6);
-  });
-
-  it('closes a peer it cannot write to, so it reconnects, and keeps serving the others', () => {
-    const broken = peer(EMPTY_SCOPE, true);
-    const healthy = peer(EMPTY_SCOPE);
-
-    fanOut([broken, healthy], [list(1), list(2)]);
-
-    assert.equal(broken.closed, true);
-    assert.equal(healthy.closed, false);
-    assert.deepEqual(healthy.got, [list(1), list(2)]);
-  });
-});
-
 describe('ChangePump', () => {
   function pumpOver(log: MemoryLog, subscribers = 1) {
     const delivered: Change[][] = [];
     const audience = {
       size: () => subscribers,
-      deliver: (changes: readonly Change[]) => delivered.push([...changes]),
+      deliver: (changes: readonly RecordedChange[]) =>
+        delivered.push(changes.map(({ change }) => change)),
     };
     return { pump: new ChangePump(log, audience), delivered };
   }

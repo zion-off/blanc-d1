@@ -1,14 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
-import { EMPTY_SCOPE, scopeSchema, type ChangeScope } from '../domain/change.ts';
+import { scopeSchema, type ChangeScope } from '../domain/change.ts';
 import { D1ChangeLog } from '../repositories/d1/changeLog.ts';
-import { fanOut, type Peer } from './fanOut.ts';
 import { ChangePump } from './pump.ts';
+import { encode, SocketSubscriber } from './subscriber.ts';
 
 type FeedEnv = { DB: D1Database };
 
 const POLICY_VIOLATION = 1008;
 const NORMAL_CLOSURE = 1000;
-const INTERNAL_ERROR = 1011;
 const RETRY_DELAY_MS = 5_000;
 
 export class ChangeFeed extends DurableObject<FeedEnv> {
@@ -17,8 +16,11 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
   constructor(ctx: DurableObjectState, env: FeedEnv) {
     super(ctx, env);
     this.#pump = new ChangePump(new D1ChangeLog(env.DB), {
-      size: () => this.ctx.getWebSockets().length,
-      deliver: (changes) => fanOut(this.#peers(), changes),
+      size: () => this.#subscribers('live').length,
+      deliver: (changes) => {
+        const encoded = encode(changes);
+        for (const subscriber of this.#subscribers('live')) subscriber.deliver(encoded);
+      },
     });
   }
 
@@ -40,7 +42,7 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
     await this.#pump.poke();
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment(EMPTY_SCOPE);
+    SocketSubscriber.startLive(server, this.#pump.cursor);
     console.info('subscriber connected', { subscribers: this.ctx.getWebSockets().length });
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -52,7 +54,7 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
       ws.close(POLICY_VIOLATION, 'invalid scope');
       return;
     }
-    ws.serializeAttachment(scope);
+    new SocketSubscriber(ws).watch(scope);
   }
 
   webSocketClose(ws: WebSocket): void {
@@ -64,12 +66,11 @@ export class ChangeFeed extends DurableObject<FeedEnv> {
     console.warn('subscriber socket failed', { message: String(error) });
   }
 
-  #peers(): Peer[] {
-    return this.ctx.getWebSockets().map((ws) => ({
-      scope: storedScope(ws),
-      send: (payload) => ws.send(payload),
-      close: () => ws.close(INTERNAL_ERROR, 'delivery failed'),
-    }));
+  #subscribers(phase: SocketSubscriber['phase']): SocketSubscriber[] {
+    return this.ctx
+      .getWebSockets()
+      .map((ws) => new SocketSubscriber(ws))
+      .filter((subscriber) => subscriber.phase === phase);
   }
 }
 
@@ -81,9 +82,4 @@ function parseScope(message: string | ArrayBuffer): ChangeScope | null {
   } catch {
     return null;
   }
-}
-
-function storedScope(ws: WebSocket): ChangeScope {
-  const parsed = scopeSchema.safeParse(ws.deserializeAttachment());
-  return parsed.success ? parsed.data : EMPTY_SCOPE;
 }
