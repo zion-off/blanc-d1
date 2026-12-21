@@ -29,8 +29,6 @@ const listRow = storedListSchema.extend({
 
 const storedRow = z.object({ updated_at: z.string() });
 
-const idRow = z.object({ id: z.number() });
-
 const listSummaryRow = listRow.extend({
   open: z.number(),
   active: z.number(),
@@ -66,23 +64,26 @@ ORDER BY l.id`;
 
 // A sweep deletes the archived lists that may be deleted and were archived
 // before the cut-off, with their items, and archives the unarchived lists
-// that may be archived and saw no activity since the cut-off. A missing
-// cut-off is bound as NULL, which no instant is before.
+// that may be archived and saw no activity since the cut-off, read before
+// and after. A missing cut-off is bound as NULL, which no instant is before.
 const DELETE_EXPIRED = `DELETE FROM lists
-  WHERE archived = 1 AND auto_delete = 1 AND archived_at < ? RETURNING id`;
+  WHERE archived = 1 AND auto_delete = 1 AND archived_at < ? RETURNING ${COLUMNS}`;
+
+const idle = (cutOffParam: string) =>
+  `archived = 0 AND auto_archive = 1 AND activity_at < ${cutOffParam}`;
+
+const SELECT_IDLE = `SELECT ${COLUMNS} FROM lists WHERE ${idle('?1')}`;
 
 const ARCHIVE_IDLE = `UPDATE lists
   SET archived = 1, archived_at = ?1, activity_at = MAX(activity_at, ?1), updated_at = ?2, updated_by = ?3
-  WHERE archived = 0 AND auto_archive = 1 AND activity_at < ?4 RETURNING id`;
+  WHERE ${idle('?4')} RETURNING ${COLUMNS}`;
 
 function cutOff(instant: string | null | undefined): string | null {
   return instant == null ? null : sortableInstant(instant);
 }
 
-function sortedIds(result: D1Result | undefined): number[] {
-  return rowsOf(result, idRow)
-    .map((row) => row.id)
-    .sort((a, b) => a - b);
+function sortedLists(result: D1Result | undefined): List[] {
+  return rowsOf(result, listRow).sort((a, b) => a.id - b.id);
 }
 
 export class D1ListRepository implements ListRepository {
@@ -185,15 +186,28 @@ export class D1ListRepository implements ListRepository {
   }
 
   // sweep deletes and archives in one transaction, deletes first, so a list
-  // is never both. It reports no seq when it changed nothing.
+  // is never both, and answers the lists as the transaction read and wrote
+  // them. It reports no seq when it changed nothing.
   async sweep(sweep: Sweep): Promise<Written<Swept>> {
+    const idleBefore = cutOff(sweep.archive_idle_before);
     const { results, seq } = await commit(this.#db, [
       this.#db.prepare(DELETE_EXPIRED).bind(cutOff(sweep.delete_archived_before)),
+      this.#db.prepare(SELECT_IDLE).bind(idleBefore),
       this.#db
         .prepare(ARCHIVE_IDLE)
-        .bind(sortableInstant(sweep.now), sweep.now, sweep.by, cutOff(sweep.archive_idle_before)),
+        .bind(sortableInstant(sweep.now), sweep.now, sweep.by, idleBefore),
     ]);
-    const swept = { deleted: sortedIds(results[0]), archived: sortedIds(results[1]) };
+    const stored = new Map(rowsOf(results[2], listRow).map((list) => [list.id, list]));
+    const swept = {
+      deleted: sortedLists(results[0]),
+      archived: sortedLists(results[1]).map((before) => {
+        const after = stored.get(before.id);
+        if (after === undefined) {
+          throw new Error(`the sweep read list ${before.id} as idle but did not archive it`);
+        }
+        return { before, after };
+      }),
+    };
     const changed = swept.deleted.length + swept.archived.length > 0;
     return { value: swept, seq: changed ? seq : null };
   }

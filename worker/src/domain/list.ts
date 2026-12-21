@@ -60,8 +60,13 @@ export const sweepSchema = z.object({
 });
 export type Sweep = z.output<typeof sweepSchema>;
 
-// Swept names the lists a sweep archived and deleted, each ordered by id.
-export type Swept = { archived: number[]; deleted: number[] };
+// Swept holds the lists a sweep changed, as its batch read and wrote them,
+// each ordered by id: the lists it archived and the lists it deleted, as
+// they were.
+export type Swept = { archived: ArchivedList[]; deleted: List[] };
+
+// ArchivedList is a list a sweep archived, as it was and as stored after.
+export type ArchivedList = { before: List; after: List };
 
 export interface ListRepository {
   create(list: NewList): Promise<Written<List>>;

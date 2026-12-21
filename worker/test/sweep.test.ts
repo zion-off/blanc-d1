@@ -26,10 +26,15 @@ describe('lists.sweep', () => {
   const sweep = (cutOffs: Record<string, unknown>) =>
     h.ok('lists.sweep', { now: NOW, by: 'blanc', ...cutOffs });
   const stored = async (id: number) => (await h.call('lists.get', { id })).body.list;
+  // ids names the lists a sweep archived and deleted.
+  const ids = (swept: { archived: { after: { id: number } }[]; deleted: { id: number }[] }) => ({
+    archived: swept.archived.map((list) => list.after.id),
+    deleted: swept.deleted.map((list) => list.id),
+  });
   const touched = async (name: string) =>
     (await h.ok('lists.update', listUpdate(await create(name), { updated_at: RECENT }))).list;
 
-  it('archives only the unarchived lists that may be archived and were idle before the cut-off', async () => {
+  it('archives only the unarchived lists that may be archived and were idle before the cut-off, and answers each as it was and as stored', async () => {
     const idle = await create('Idle');
     const active = await touched('Active');
     const exempt = await create('Exempt', { auto_archive: false });
@@ -38,8 +43,9 @@ describe('lists.sweep', () => {
 
     const swept = await sweep({ archive_idle_before: CUT });
 
-    assert.deepEqual(swept, { archived: [idle.id], deleted: [] });
-    assert.deepEqual(await stored(idle.id), {
+    const after = await stored(idle.id);
+    assert.deepEqual(swept, { archived: [{ before: idle, after }], deleted: [] });
+    assert.deepEqual(after, {
       ...idle,
       archived: true,
       archived_at: NOW,
@@ -61,16 +67,17 @@ describe('lists.sweep', () => {
     assert.deepEqual(swept.archived, []);
   });
 
-  it('deletes only the archived lists that may be deleted and were archived before the cut-off, with their items', async () => {
-    const expired = await create('Expired', { archived: true });
-    const item = await h.item(expired.id, 'Gone');
+  it('deletes only the archived lists that may be deleted and were archived before the cut-off, with their items, and answers each as it was', async () => {
+    const { id } = await create('Expired', { archived: true });
+    const item = await h.item(id, 'Gone');
+    const expired = await stored(id);
     const recent = await create('Recent', { archived: true, updated_at: RECENT });
     const exempt = await create('Exempt', { archived: true, auto_delete: false });
     const unarchived = await create('Unarchived');
 
     const swept = await sweep({ delete_archived_before: CUT });
 
-    assert.deepEqual(swept, { archived: [], deleted: [expired.id] });
+    assert.deepEqual(swept, { archived: [], deleted: [expired] });
     assert.equal(await stored(expired.id), undefined);
     assert.deepEqual((await h.ok('items.get', { ids: [item.id] })).items, []);
     for (const list of [recent, exempt, unarchived]) {
@@ -96,31 +103,31 @@ describe('lists.sweep', () => {
       archived: [],
       deleted: [],
     });
-    assert.deepEqual(await sweep({ archive_idle_before: CUT }), {
+    assert.deepEqual(ids(await sweep({ archive_idle_before: CUT })), {
       archived: [idle.id],
       deleted: [],
     });
-    assert.deepEqual(await sweep({ delete_archived_before: CUT }), {
+    assert.deepEqual(ids(await sweep({ delete_archived_before: CUT })), {
       archived: [],
       deleted: [expired.id],
     });
   });
 
-  it('answers the ids ordered by id and never archives and deletes the same list', async () => {
+  it('answers the lists ordered by id and never archives and deletes the same list', async () => {
     const lists = [];
     for (const name of ['C', 'A', 'B']) lists.push(await create(name));
     const expired = await create('Expired', { archived: true });
 
     const swept = await sweep({ archive_idle_before: NOW, delete_archived_before: NOW });
 
-    assert.deepEqual(swept, { archived: lists.map((list) => list.id), deleted: [expired.id] });
+    assert.deepEqual(ids(swept), { archived: lists.map((list) => list.id), deleted: [expired.id] });
   });
 
   it('compares instants, whatever digits they are written with', async () => {
     const list = await create('Work', { created_at: '2026-01-10T00:00:00.5Z' });
 
     assert.deepEqual((await sweep({ archive_idle_before: CUT })).archived, []);
-    assert.deepEqual((await sweep({ archive_idle_before: '2026-01-10T00:00:00.6Z' })).archived, [
+    assert.deepEqual(ids(await sweep({ archive_idle_before: '2026-01-10T00:00:00.6Z' })).archived, [
       list.id,
     ]);
   });
@@ -137,9 +144,10 @@ describe('lists.sweep', () => {
       (await sweep({ delete_archived_before: '1969-12-31T23:59:59.2Z' })).deleted,
       [],
     );
-    assert.deepEqual((await sweep({ delete_archived_before: '1969-12-31T23:59:59.8Z' })).deleted, [
-      list.id,
-    ]);
+    assert.deepEqual(
+      ids(await sweep({ delete_archived_before: '1969-12-31T23:59:59.8Z' })).deleted,
+      [list.id],
+    );
   });
 
   it('is one D1 batch', async () => {
