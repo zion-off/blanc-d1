@@ -69,6 +69,8 @@ CREATE INDEX items_list_rank ON items (list_id, rank, id);
 
 CREATE INDEX items_status ON items (status);
 
+CREATE INDEX items_list_status ON items (list_id, status);
+
 -- Every change, with the record as stored right after it, in commit order.
 CREATE TABLE changes (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
