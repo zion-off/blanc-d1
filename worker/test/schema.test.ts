@@ -108,7 +108,8 @@ describe('migrations', () => {
     const counts = await rowCounts(db);
     await db.exec(
       `INSERT INTO statuses (key, name, category, builtin, position) VALUES ('todo', 'To do', 'open', 1, 0);
-       INSERT INTO lists (name, name_fold, created_at, updated_at) VALUES ('Work', 'WORK', 't', 't');`,
+       INSERT INTO lists (name, name_fold, activity_at, created_at, updated_at)
+       VALUES ('Work', 'WORK', 't', 't', 't');`,
     );
 
     await migrate(db);

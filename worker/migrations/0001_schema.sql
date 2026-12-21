@@ -15,6 +15,9 @@ DROP TRIGGER IF EXISTS items_deleted;
 DROP TRIGGER IF EXISTS items_order_created;
 DROP TRIGGER IF EXISTS items_order_updated;
 DROP TRIGGER IF EXISTS items_order_deleted;
+DROP TRIGGER IF EXISTS items_activity_created;
+DROP TRIGGER IF EXISTS items_activity_updated;
+DROP TRIGGER IF EXISTS items_activity_deleted;
 DROP TRIGGER IF EXISTS statuses_created;
 DROP TRIGGER IF EXISTS statuses_updated;
 DROP TRIGGER IF EXISTS statuses_deleted;
@@ -40,12 +43,20 @@ INSERT OR IGNORE INTO schema_migrations (id) VALUES (1), (2), (3), (4), (5);
 -- order_version counts the changes to the items and ranks of a list: a write
 -- that placed items from a snapshot of the list checks that it was not
 -- changed in between (see write_guard).
+-- archived_at and activity_at are the instants the store keeps itself. They
+-- are stored in UTC with exactly nine fraction digits, so that their text
+-- order is time order and SQL can compare them and take the later of two
+-- (sortableInstant in src/domain/instant.ts writes the same form).
 CREATE TABLE lists (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   name_fold TEXT NOT NULL,
   assignee TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0,
+  auto_archive INTEGER NOT NULL DEFAULT 1,
+  auto_delete INTEGER NOT NULL DEFAULT 1,
+  archived_at TEXT,
+  activity_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   created_by TEXT NOT NULL DEFAULT 'user',
@@ -99,6 +110,29 @@ CREATE TRIGGER items_order_deleted AFTER DELETE ON items BEGIN
   UPDATE lists SET order_version = order_version + 1 WHERE id = OLD.list_id;
 END;
 
+-- Creating, changing or deleting an item is activity in its list, and a move
+-- in both lists: activity_at rises to the item's updated_at, or to the
+-- store's clock for a delete, which carries no time. It never goes back.
+-- Changing only activity_at records no change (see lists_updated). An item's
+-- updated_at has any number of fraction digits; the expression below writes
+-- it with nine.
+CREATE TRIGGER items_activity_created AFTER INSERT ON items BEGIN
+  UPDATE lists SET activity_at = MAX(activity_at,
+    substr(NEW.updated_at, 1, 19) || '.' || substr(rtrim(substr(NEW.updated_at, 21), 'Z') || '000000000', 1, 9) || 'Z')
+  WHERE id = NEW.list_id;
+END;
+
+CREATE TRIGGER items_activity_updated AFTER UPDATE ON items BEGIN
+  UPDATE lists SET activity_at = MAX(activity_at,
+    substr(NEW.updated_at, 1, 19) || '.' || substr(rtrim(substr(NEW.updated_at, 21), 'Z') || '000000000', 1, 9) || 'Z')
+  WHERE id IN (OLD.list_id, NEW.list_id);
+END;
+
+CREATE TRIGGER items_activity_deleted AFTER DELETE ON items BEGIN
+  UPDATE lists SET activity_at = MAX(activity_at, strftime('%Y-%m-%dT%H:%M:%f000000Z', 'now'))
+  WHERE id = OLD.list_id;
+END;
+
 -- Inserting a row whose held is not 1 aborts the statement, and with it the
 -- batch it belongs to: a write states what it read as a guard this way.
 CREATE VIEW write_guard AS SELECT 1 AS held WHERE 0;
@@ -138,15 +172,22 @@ CREATE TRIGGER lists_created AFTER INSERT ON lists BEGIN
   VALUES ('list', 'created', NEW.id, CAST(NEW.id AS TEXT), json_object(
     'id', NEW.id, 'name', NEW.name, 'assignee', NEW.assignee,
     'archived', json(CASE WHEN NEW.archived THEN 'true' ELSE 'false' END),
+    'auto_archive', json(CASE WHEN NEW.auto_archive THEN 'true' ELSE 'false' END),
+    'auto_delete', json(CASE WHEN NEW.auto_delete THEN 'true' ELSE 'false' END),
+    'archived_at', NEW.archived_at, 'activity_at', NEW.activity_at,
     'created_at', NEW.created_at, 'updated_at', NEW.updated_at,
     'created_by', NEW.created_by, 'updated_by', NEW.updated_by, 'meta', json(NEW.meta)));
 END;
 
-CREATE TRIGGER lists_updated AFTER UPDATE OF name, assignee, archived, updated_at, updated_by, meta ON lists BEGIN
+CREATE TRIGGER lists_updated
+AFTER UPDATE OF name, assignee, archived, auto_archive, auto_delete, updated_at, updated_by, meta ON lists BEGIN
   INSERT INTO changes (entity, op, list_id, ref, record)
   VALUES ('list', 'updated', NEW.id, CAST(NEW.id AS TEXT), json_object(
     'id', NEW.id, 'name', NEW.name, 'assignee', NEW.assignee,
     'archived', json(CASE WHEN NEW.archived THEN 'true' ELSE 'false' END),
+    'auto_archive', json(CASE WHEN NEW.auto_archive THEN 'true' ELSE 'false' END),
+    'auto_delete', json(CASE WHEN NEW.auto_delete THEN 'true' ELSE 'false' END),
+    'archived_at', NEW.archived_at, 'activity_at', NEW.activity_at,
     'created_at', NEW.created_at, 'updated_at', NEW.updated_at,
     'created_by', NEW.created_by, 'updated_by', NEW.updated_by, 'meta', json(NEW.meta)));
 END;
