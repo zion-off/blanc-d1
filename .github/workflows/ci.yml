@@ -89,6 +89,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: worker
       # The blanc commit whose store protocol this store implements.
-      - run: go install github.com/zion-off/blanc/cmd/blanc-store-check@38d7a5690d49ca0fff7a986f0487759918e69025
+      - run: go install github.com/zion-off/blanc/cmd/blanc-store-check@ca829a168fedab3010623fa88a54f07440f42e18
       - run: go build -o bin/blanc-store-d1 ./cmd/blanc-store-d1
       - run: ./scripts/conformance.sh
