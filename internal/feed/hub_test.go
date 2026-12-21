@@ -203,6 +203,7 @@ func (c *fakeConn) nextWrite(t *testing.T) feed.Scope {
 func TestChangesFromTheWorkerReachBlancWithTheSubscriptionIDAndTheirRecords(t *testing.T) {
 	hub, dialer, rec := newHub(t)
 	conn := subscribe(t, hub, dialer, "sub-1")
+	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{3}})
 
 	conn.incoming <- changeAt(1, `{"entity":"item","op":"created","list_id":3,"ref":"9","item":{"id":9,"title":"x"}}`)
 
@@ -414,6 +415,22 @@ func TestUnsubscribingClosesTheConnectionAndStopsEvents(t *testing.T) {
 	}
 	rec.none(t)
 	subscribe(t, hub, dialer, "sub-1")
+}
+
+func TestAnItemChangeOutsideTheLatestScopeIsDroppedHereWhateverTheWorkerSent(t *testing.T) {
+	hub, dialer, rec := newHub(t)
+	conn := subscribe(t, hub, dialer, "sub-1")
+	conn.incoming <- changeAt(1, `{"entity":"item","op":"created","list_id":1,"ref":"1"}`)
+	rec.none(t)
+
+	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{1, 2}})
+	hub.Watch("sub-1", feed.Scope{ListIDs: []int64{1}})
+	conn.incoming <- changeAt(2, `{"entity":"item","op":"created","list_id":2,"ref":"2"}`)
+	conn.incoming <- changeAt(3, `{"entity":"item","op":"created","list_id":1,"ref":"3"}`)
+
+	if got := rec.next(t); got.Change.Ref != "3" {
+		t.Errorf("event = %+v, want only the change in the watched list", got)
+	}
 }
 
 func TestAScopeLargerThanTheWorkerAcceptsWatchesEverythingAndFiltersHere(t *testing.T) {

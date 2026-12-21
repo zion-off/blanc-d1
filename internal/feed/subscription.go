@@ -24,11 +24,10 @@ type subscription struct {
 	// wait is the delay before the next reconnect attempt.
 	wait time.Duration
 
-	mu      sync.Mutex
-	conn    Conn
-	scope   Scope
-	widened bool
-	cursor  Cursor
+	mu     sync.Mutex
+	conn   Conn
+	scope  Scope
+	cursor Cursor
 }
 
 func newSubscription(hub *Hub, id string) *subscription {
@@ -61,11 +60,13 @@ func (s *subscription) attach(conn Conn, from Cursor) {
 	}
 }
 
+// watch replaces the scope. It applies here at once, to every change
+// received after it, and is sent to the Worker so it stops sending the
+// changes the scope leaves out.
 func (s *subscription) watch(scope Scope) {
 	_, widened := scope.forWorker()
 	s.mu.Lock()
 	s.scope = Scope{AllLists: scope.AllLists, ListIDs: append([]int64(nil), scope.ListIDs...)}
-	s.widened = widened
 	s.mu.Unlock()
 	if widened {
 		s.log.Warn("watching more lists than the Worker accepts; watching all and filtering here", "lists", len(scope.ListIDs))
@@ -116,7 +117,7 @@ func (s *subscription) sendScope() {
 func (s *subscription) wanted(r route) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.widened || r.inScope(s.scope)
+	return r.inScope(s.scope)
 }
 
 func (s *subscription) run() {
