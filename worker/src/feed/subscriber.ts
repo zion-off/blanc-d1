@@ -1,4 +1,10 @@
-import { EMPTY_SCOPE, inScope, type ChangeScope, type RecordedChange } from '../domain/change.ts';
+import {
+  EMPTY_SCOPE,
+  EVERY_LIST,
+  inScope,
+  type ChangeScope,
+  type RecordedChange,
+} from '../domain/change.ts';
 
 // EncodedChange is a change with the message that delivers it, encoded once
 // for every subscriber.
@@ -37,8 +43,6 @@ export interface Socket {
 }
 
 const INTERNAL_ERROR = 1011;
-
-const EVERY_LIST: ChangeScope = { all_lists: true, list_ids: [] };
 
 const position = (seq: number): string => JSON.stringify({ seq });
 

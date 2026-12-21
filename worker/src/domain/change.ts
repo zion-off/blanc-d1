@@ -27,6 +27,9 @@ export const scopeSchema = z.object({
 });
 export type ChangeScope = z.output<typeof scopeSchema>;
 
+// The scopes a subscriber has until it sends one: a subscriber that starts
+// from the present hears every list, and one that resumes hears nothing.
+export const EVERY_LIST: ChangeScope = { all_lists: true, list_ids: [] };
 export const EMPTY_SCOPE: ChangeScope = { all_lists: false, list_ids: [] };
 
 // inScope tells whether a subscriber with scope hears about change: changes
