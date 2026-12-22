@@ -1,6 +1,6 @@
 import { conflict, DomainError, invalid, notFound } from './errors.ts';
 import { latest, microsecondAfter, sameInstant } from './instant.ts';
-import { BOTTOM, type ItemFields, type ItemInput, type ItemUpdate } from './item.ts';
+import { placementOf, type ItemFields, type ItemInput, type ItemUpdate } from './item.ts';
 import { place, PlacementError, type Placement, type Plan } from './rank/place.ts';
 
 // StoredItem is what a write needs to know about an item already stored:
@@ -8,8 +8,9 @@ import { place, PlacementError, type Placement, type Plan } from './rank/place.t
 export type StoredItem = { id: number; list_id: number; rank: string; updated_at: string };
 
 // Snapshot is what a write read before planning: the lists it places items
-// in, each with its order_version and its items in (rank, id) order, every
-// stored item it names, and which of the statuses it uses exist.
+// in, each with its order_version and, in (rank, id) order, its items or the
+// run of them around the one place written to, every stored item it names, and
+// which of the statuses it uses exist.
 export type Snapshot = {
   lists: ReadonlyMap<number, { version: number; items: readonly StoredItem[] }>;
   items: ReadonlyMap<number, StoredItem>;
@@ -128,7 +129,7 @@ function applyUpdate(board: Board, update: ItemUpdate): void {
   const target = update.list_id ?? item.list_id;
   const moving = target !== item.list_id;
   if (moving) board.requireList(target);
-  const placement = update.placement ?? (moving ? BOTTOM : undefined);
+  const placement = moving ? placementOf(update) : update.placement;
   if (placement !== undefined) {
     const [rank] = board.place(target, placement, 1, update.updated_at, update.id).ranks;
     board.move(update.id, target, rank!);
@@ -212,7 +213,9 @@ class Board {
   move(id: number, listId: number, rank: string): void {
     const item = this.#items.get(id)!;
     const from = this.#lists.get(item.list_id);
-    if (from !== undefined) from.splice(from.indexOf(item), 1);
+    // A list read as a window does not hold the item being moved.
+    const at = from?.indexOf(item) ?? -1;
+    if (at !== -1) from!.splice(at, 1);
     item.list_id = listId;
     item.rank = rank;
     this.#lists.get(listId)!.push(item);

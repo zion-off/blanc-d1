@@ -56,6 +56,24 @@ function failure(run: () => unknown): DomainError {
 }
 
 describe('planUpdates', () => {
+  it('keeps the items of a list that does not hold the item being moved', () => {
+    const window = snapshot({
+      1: [
+        [1, 'a0'],
+        [2, 'a1'],
+      ],
+    });
+    const items = new Map(window.items).set(3, { id: 3, list_id: 1, rank: 'Zz', updated_at: T0 });
+    const plan = planUpdates(
+      [
+        update(3, { placement: { position: 'bottom' } }),
+        update(1, { placement: { position: 'after', anchor_id: 2 } }),
+      ],
+      { ...window, items },
+    );
+    assert.equal(plan.writes.length, 2);
+  });
+
   it('names the entry with an unknown item, a stale time, an unknown status or a bad placement', () => {
     const state = snapshot({
       1: [

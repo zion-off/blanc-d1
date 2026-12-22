@@ -78,6 +78,10 @@ export const itemUpdateSchema = z
   });
 export type ItemUpdate = z.output<typeof itemUpdateSchema>;
 
+export function placementOf(update: ItemUpdate): Placement {
+  return update.placement ?? BOTTOM;
+}
+
 export const filterSchema = z.object({
   statuses: z.array(z.string().max(MAX_NAME_LENGTH)).max(MAX_LIST_VALUES).optional(),
   assignee: z.string().max(MAX_NAME_LENGTH).optional(),
