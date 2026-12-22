@@ -187,21 +187,42 @@ export function itemUpdate(item: StoredItem, changes: Record<string, unknown> = 
   return { updates: [updateEntry(item, changes)] };
 }
 
-// batchesSent counts the D1 batches, each one round trip, sent while run
+// watchBatches calls seen with the results of each D1 batch sent while run
 // runs.
-export async function batchesSent(db: D1Database, run: () => Promise<unknown>): Promise<number> {
+async function watchBatches(
+  db: D1Database,
+  seen: (results: D1Result[]) => void,
+  run: () => Promise<unknown>,
+): Promise<void> {
   const batch = db.batch;
-  let sent = 0;
-  db.batch = ((statements: D1PreparedStatement[]) => {
-    sent++;
-    return batch.call(db, statements);
+  db.batch = (async (statements: D1PreparedStatement[]) => {
+    const results = await batch.call(db, statements);
+    seen(results);
+    return results;
   }) as D1Database['batch'];
   try {
     await run();
   } finally {
     db.batch = batch;
   }
+}
+
+// batchesSent counts the D1 batches, each one round trip, sent while run
+// runs.
+export async function batchesSent(db: D1Database, run: () => Promise<unknown>): Promise<number> {
+  let sent = 0;
+  await watchBatches(db, () => sent++, run);
   return sent;
+}
+
+// rowsReturned counts the rows answered by the D1 batches sent while run runs.
+export async function rowsReturned(db: D1Database, run: () => Promise<unknown>): Promise<number> {
+  let rows = 0;
+  const count = (results: D1Result[]) => {
+    for (const result of results) rows += result.results.length;
+  };
+  await watchBatches(db, count, run);
+  return rows;
 }
 
 export function listUpdate(list: { updated_at: string }, changes: Record<string, unknown> = {}) {

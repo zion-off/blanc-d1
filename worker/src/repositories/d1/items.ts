@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { notFound, type DomainError } from '../../domain/errors.ts';
 import { foldCase } from '../../domain/fold.ts';
 import {
+  placementOf,
   textMatcher,
   type Item,
   type ItemFilter,
@@ -25,13 +26,15 @@ import type { Written } from '../../domain/written.ts';
 import { isStaleSnapshot } from './constraints.ts';
 import { jitteredContention, PLACEMENT_BUDGET_MS, type Contention } from './contention.ts';
 import { itemColumns, itemRow } from './itemRows.ts';
-import { readSnapshot, type SnapshotRequest } from './itemSnapshot.ts';
+import { readSnapshot, type Scope, type SnapshotRequest } from './itemSnapshot.ts';
 import { D1ItemWriter } from './itemWriter.ts';
 import { jsonParam, queryAll } from './query.ts';
 import { commit, guardChanges } from './write.ts';
 
 const entryRow = z.object({ entry: z.number(), id: z.number().nullable() }).loose();
 const idRow = z.object({ id: z.number() });
+
+const LOGGED_IDS = 10;
 
 // SCOPES gives, for each kind of scope, the rows that name the lists to
 // answer with, in answer order.
@@ -65,6 +68,25 @@ function filterConditions(filter: ItemFilter): { sql: string; params: string[] }
     add((param) => `i.assignee_fold = ${param}`, foldCase(filter.assignee));
   }
   return { sql: conditions.join(''), params };
+}
+
+// scopeOf reads a window for a batch of a single entry. A larger batch reads
+// its lists whole: each entry can change what the next one needs.
+function scopeOf(updates: readonly ItemUpdate[]): Scope {
+  const [update, ...others] = updates;
+  if (update !== undefined && others.length === 0) {
+    const window = {
+      listId: update.list_id ?? null,
+      movingId: update.id,
+      placement: placementOf(update),
+    };
+    return { kind: 'window', window };
+  }
+  return {
+    kind: 'lists',
+    listIds: updates.flatMap((entry) => entry.list_id ?? []),
+    listsOfItems: updates.flatMap((entry) => (entry.placement === undefined ? [] : entry.id)),
+  };
 }
 
 export class D1ItemRepository implements ItemRepository {
@@ -125,9 +147,8 @@ export class D1ItemRepository implements ItemRepository {
     placement: Placement,
     inputs: readonly ItemInput[],
   ): Promise<Written<PlacedItems>> {
-    const request = {
-      listIds: [listId],
-      listsOfItems: [],
+    const request: SnapshotRequest = {
+      scope: { kind: 'window', window: { listId, placement } },
       itemIds: [],
       statuses: inputs.map((input) => input.status),
     };
@@ -139,9 +160,8 @@ export class D1ItemRepository implements ItemRepository {
       const written = await this.#writer.apply(planUnplacedUpdates(updates));
       if (written !== null) return written;
     }
-    const request = {
-      listIds: updates.flatMap((update) => update.list_id ?? []),
-      listsOfItems: updates.flatMap((update) => (update.placement === undefined ? [] : update.id)),
+    const request: SnapshotRequest = {
+      scope: scopeOf(updates),
       itemIds: updates.map((update) => update.id),
       statuses: updates.map((update) => update.status),
     };
@@ -173,12 +193,24 @@ export class D1ItemRepository implements ItemRepository {
   ): Promise<Written<PlacedItems>> {
     const giveUpAt = this.#contention.now() + PLACEMENT_BUDGET_MS;
     for (let attempt = 1; ; attempt++) {
-      const written = await this.#writer.apply(plan(await readSnapshot(this.#db, request)));
+      const snapshot = await readSnapshot(this.#db, request);
+      const listIds = [...snapshot.lists.keys()];
+      console.debug('read the items to plan a write', {
+        attempt,
+        window: request.scope.kind === 'window' ? request.scope.window.placement.position : 'none',
+        listIds,
+        itemIds: request.itemIds.slice(0, LOGGED_IDS),
+        items: snapshot.items.size,
+      });
+      const written = await this.#writer.apply(plan(snapshot));
       if (written !== null) return written;
       if (this.#contention.now() >= giveUpAt) {
         throw new Error(`the items kept changing in ${attempt} attempts to write them`);
       }
-      console.debug('items changed while a write was planned; planning again', { attempt });
+      console.debug('items changed while a write was planned; planning again', {
+        attempt,
+        listIds,
+      });
       await this.#contention.pause(attempt);
     }
   }
