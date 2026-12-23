@@ -69,7 +69,7 @@ new_home() {
 run_install() {
   OUT=$WORK/out
   ERR=$WORK/err
-  if env -u XDG_CONFIG_HOME -u GITHUB_TOKEN HOME="$HOME_DIR" NO_COLOR=1 BLANC_D1_API_URL="$API" PATH="${STUB_PATH:-$PATH}" \
+  if env -u XDG_CONFIG_HOME -u GITHUB_TOKEN HOME="$HOME_DIR" NO_COLOR=1 BLANC_D1_DOWNLOAD_URL="$SITE" PATH="${STUB_PATH:-$PATH}" \
     "$INSTALL_SHELL" "$ROOT/install.sh" "$@" </dev/null >"$OUT" 2>"$ERR"; then
     STATUS=0
   else
@@ -98,50 +98,42 @@ checksum_file() {
 }
 
 lay_out_site() {
-  port=$1
-  site=$WORK/site
-  mkdir -p "$site/repos/zion-off/blanc-d1" "$site/dl/v9.9.9" "$site/dl/v9.10.0"
-  cp "$WORK"/dist/archives/blanc-store-d1_9.9.9_*.tar.gz "$site/dl/v9.9.9/"
-  cp "$WORK"/dist/archives/blanc-store-d1_9.10.0_*.tar.gz "$site/dl/v9.10.0/"
-  checksum_file "$site/dl/v9.9.9"
-  checksum_file "$site/dl/v9.10.0"
-  python3 -I - "$site" "$port" <<'EOF'
-import json, os, sys
-
-site, port = sys.argv[1], sys.argv[2]
-base = f"http://127.0.0.1:{port}/dl"
-
-def release(tag, prerelease=False):
-    directory = os.path.join(site, "dl", tag)
-    assets = []
-    if os.path.isdir(directory):
-        for name in sorted(os.listdir(directory)):
-            assets.append({"name": name, "browser_download_url": f"{base}/{tag}/{name}"})
-    return {"tag_name": tag, "draft": False, "prerelease": prerelease, "assets": assets}
-
-releases = [
-    release("v10.0.0-rc.1", prerelease=True),
-    release("v9.9.9"),
-    release("v9.10.0"),
-]
-with open(os.path.join(site, "repos/zion-off/blanc-d1/releases"), "w") as f:
-    json.dump(releases, f, indent=2)
-EOF
+  releases=$WORK/site/zion-off/blanc-d1/releases
+  mkdir -p "$releases/download/v9.9.9" "$releases/download/v9.10.0" "$releases/tag"
+  cp "$WORK"/dist/archives/blanc-store-d1_9.9.9_*.tar.gz "$releases/download/v9.9.9/"
+  cp "$WORK"/dist/archives/blanc-store-d1_9.10.0_*.tar.gz "$releases/download/v9.10.0/"
+  checksum_file "$releases/download/v9.9.9"
+  checksum_file "$releases/download/v9.10.0"
+  : >"$releases/tag/v9.10.0"
 }
 
 start_server() {
-  port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-  lay_out_site "$port"
-  python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$WORK/site" >/dev/null 2>&1 &
+  lay_out_site
+  python3 -I - "$WORK/site" "$WORK/site.port" >/dev/null 2>&1 <<'EOF' &
+import functools, http.server, sys
+
+class Releases(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/zion-off/blanc-d1/releases/latest":
+            return super().do_GET()
+        self.send_response(302)
+        self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/zion-off/blanc-d1/releases/tag/v9.10.0")
+        self.end_headers()
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Releases, directory=sys.argv[1]))
+with open(sys.argv[2], "w") as f:
+    f.write(str(server.server_port))
+server.serve_forever()
+EOF
   SERVER_PID=$!
-  API=http://127.0.0.1:$port
   tries=0
-  until curl -fsS "$API/repos/zion-off/blanc-d1/releases" >/dev/null 2>&1; do
+  until [ -s "$WORK/site.port" ]; do
     tries=$((tries + 1))
     [ "$tries" -lt 50 ] || { log "the fixture server did not start"; exit 1; }
     sleep 0.1
   done
-  log "serving fixtures on $API"
+  SITE=http://127.0.0.1:$(cat "$WORK/site.port")
+  log "serving fixtures on $SITE"
 }
 
 test_fresh_install() {
@@ -193,16 +185,16 @@ test_verbose() {
   new_home verbose
   run_install --verbose
   expect_status 0
-  expect_in "$ERR" "GET $API/repos/zion-off/blanc-d1/releases"
+  expect_in "$ERR" "GET $SITE/zion-off/blanc-d1/releases/latest"
 }
 
 test_checksum_mismatch() {
   CASE="checksum mismatch"
   new_home tampered
-  cp "$WORK/site/dl/v9.10.0/checksums.txt" "$WORK/checksums.saved"
-  sed 's/^[0-9a-f]/0/' "$WORK/checksums.saved" >"$WORK/site/dl/v9.10.0/checksums.txt"
+  cp "$WORK/site/zion-off/blanc-d1/releases/download/v9.10.0/checksums.txt" "$WORK/checksums.saved"
+  sed 's/^[0-9a-f]/0/' "$WORK/checksums.saved" >"$WORK/site/zion-off/blanc-d1/releases/download/v9.10.0/checksums.txt"
   run_install
-  cp "$WORK/checksums.saved" "$WORK/site/dl/v9.10.0/checksums.txt"
+  cp "$WORK/checksums.saved" "$WORK/site/zion-off/blanc-d1/releases/download/v9.10.0/checksums.txt"
   expect_status 1
   expect_in "$ERR" "does not match"
   expect_in "$ERR" "Stopped. Fix the problem above"
@@ -214,7 +206,7 @@ test_unknown_release() {
   new_home unknown
   run_install --release 0.0.1
   expect_status 1
-  expect_in "$ERR" "there is no release v0.0.1"
+  expect_in "$ERR" "could not download the checksums of release v0.0.1"
 }
 
 test_unsupported_system() {
@@ -231,15 +223,119 @@ test_unsupported_system() {
   expect_in "$ERR" "unsupported system FreeBSD"
 }
 
-test_unreachable_api() {
-  CASE="unreachable release list"
+test_unreachable_site() {
+  CASE="unreachable release site"
   new_home unreachable
-  saved=$API
-  API=http://127.0.0.1:1
+  saved=$SITE
+  SITE=http://127.0.0.1:1
   run_install
-  API=$saved
+  SITE=$saved
   expect_status 1
-  expect_in "$ERR" "could not read the release list"
+  expect_in "$ERR" "could not find the latest release"
+}
+
+test_wget() {
+  CASE="wget without curl"
+  if ! command -v wget >/dev/null 2>&1; then
+    log "skipping '$CASE': wget is not installed"
+    return 0
+  fi
+  new_home wget
+  tools=$WORK/wget-only
+  mkdir -p "$tools"
+  for tool in sh "$INSTALL_SHELL" wget tar gzip awk sed sort head mktemp install uname sha256sum shasum cat mkdir rm; do
+    found=$(command -v "$tool") || continue
+    ln -sf "$found" "$tools/$tool"
+  done
+  STUB_PATH=$tools
+  run_install
+  STUB_PATH=
+  expect_status 0
+  expect_equal "$("$BIN/blanc-store-d1" --version)" "9.10.0"
+}
+
+write_gh_stubs() {
+  stubs=$WORK/gh-stubs
+  mkdir -p "$stubs"
+  cat >"$stubs/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$STUB_LOG"
+case "$1 $2" in
+  "auth token") [ "$STUB_GH" != signed-out ] ;;
+  "release view")
+    [ "$STUB_GH" != broken ] || { echo "HTTP 401: Bad credentials" >&2; exit 1; }
+    echo v9.10.0 ;;
+  "release download")
+    tag=$3
+    shift 3
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --pattern) name=$2; shift ;;
+        --output) out=$2; shift ;;
+      esac
+      shift
+    done
+    cp "$STUB_RELEASES/download/$tag/$name" "$out" ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat >"$stubs/curl" <<'EOF'
+#!/bin/sh
+for arg; do
+  shift
+  case $arg in
+    https://github.com/*) arg=$STUB_SITE/${arg#https://github.com/} ;;
+  esac
+  set -- "$@" "$arg"
+done
+exec "$REAL_CURL" "$@"
+EOF
+  chmod +x "$stubs/gh" "$stubs/curl"
+}
+
+run_install_with_gh() {
+  write_gh_stubs
+  OUT=$WORK/out
+  ERR=$WORK/err
+  : >"$WORK/stub.log"
+  if env -u XDG_CONFIG_HOME -u BLANC_D1_DOWNLOAD_URL HOME="$HOME_DIR" NO_COLOR=1 PATH="$WORK/gh-stubs:$PATH" \
+    STUB_GH="$1" STUB_LOG="$WORK/stub.log" STUB_SITE="$SITE" STUB_RELEASES="$WORK/site/zion-off/blanc-d1/releases" \
+    REAL_CURL="$(command -v curl)" "$INSTALL_SHELL" "$ROOT/install.sh" --verbose </dev/null >"$OUT" 2>"$ERR"; then
+    STATUS=0
+  else
+    STATUS=$?
+  fi
+}
+
+test_signed_in_uses_gh() {
+  CASE="signed in with gh"
+  new_home gh
+  run_install_with_gh signed-in
+  expect_status 0
+  expect_in "$ERR" "using your gh sign-in"
+  expect_not_in "$ERR" "GET "
+  expect_in "$WORK/stub.log" "release download v9.10.0"
+  expect_equal "$("$BIN/blanc-store-d1" --version)" "9.10.0"
+}
+
+test_signed_out_downloads_without_auth() {
+  CASE="signed out of gh"
+  new_home gh-out
+  run_install_with_gh signed-out
+  expect_status 0
+  expect_not_in "$ERR" "using your gh sign-in"
+  expect_not_in "$WORK/stub.log" "release"
+  expect_equal "$("$BIN/blanc-store-d1" --version)" "9.10.0"
+}
+
+test_broken_gh_falls_back() {
+  CASE="gh fails"
+  new_home gh-broken
+  run_install_with_gh broken
+  expect_status 0
+  expect_in "$ERR" "gh failed: HTTP 401: Bad credentials"
+  expect_not_in "$WORK/stub.log" "release download"
+  expect_equal "$("$BIN/blanc-store-d1" --version)" "9.10.0"
 }
 
 test_variables_do_not_touch_multibyte_characters() {
@@ -299,7 +395,7 @@ server.serve_forever()
 EOF
   slow_pid=$!
   until [ -s "$WORK/slow.port" ]; do sleep 0.1; done
-  env -u XDG_CONFIG_HOME HOME="$HOME_DIR" TMPDIR="$tmp" BLANC_D1_API_URL="http://127.0.0.1:$(cat "$WORK/slow.port")" \
+  env -u XDG_CONFIG_HOME HOME="$HOME_DIR" TMPDIR="$tmp" BLANC_D1_DOWNLOAD_URL="http://127.0.0.1:$(cat "$WORK/slow.port")" \
     python3 -I -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
     "$INSTALL_SHELL" "$ROOT/install.sh" </dev/null >/dev/null 2>"$WORK/err" &
   installer_pid=$!
@@ -332,7 +428,11 @@ main() {
   test_checksum_mismatch
   test_unknown_release
   test_unsupported_system
-  test_unreachable_api
+  test_unreachable_site
+  test_wget
+  test_signed_in_uses_gh
+  test_signed_out_downloads_without_auth
+  test_broken_gh_falls_back
   test_variables_do_not_touch_multibyte_characters
   test_usage
   test_prefix
