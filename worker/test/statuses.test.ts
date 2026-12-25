@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { BUILTIN_STATUSES, createHarness, type Harness } from './support/harness.ts';
+import { batchesSent, BUILTIN_STATUSES, createHarness, type Harness } from './support/harness.ts';
 
 const custom = (key: string, extra: Record<string, unknown> = {}) => ({
   status: { key, name: key, category: 'active', builtin: true, position: 99, ...extra },
@@ -33,6 +33,16 @@ describe('statuses', () => {
       statuses.map((s: { key: string }) => s.key),
       ['todo', 'in-progress', 'done', 'review', 'later'],
     );
+  });
+
+  it('writes nothing when every status to seed is there', async () => {
+    let seeded: any;
+    const sent = await batchesSent(h.db, async () => {
+      seeded = await h.ok('statuses.seed', { statuses: BUILTIN_STATUSES });
+    });
+
+    assert.equal(sent, 0);
+    assert.deepEqual(seeded.statuses, BUILTIN_STATUSES);
   });
 
   it('stores a custom status as not built in, after the highest position', async () => {
