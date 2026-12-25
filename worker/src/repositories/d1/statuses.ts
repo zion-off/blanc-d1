@@ -71,10 +71,15 @@ export class D1StatusRepository implements StatusRepository {
     return { value: null, seq: committed.seq };
   }
 
-  // seed inserts the statuses that are missing and answers every status, as
-  // stored after it, in the same transaction. Its seq is null when every
-  // status was already there.
+  // seed inserts the statuses that are missing and answers every status as
+  // stored after it. Every blanc process seeds when it starts, so it reads
+  // first and writes only when a status is missing. Another process may
+  // insert it in between, which the insert ignores. Its seq is null when it
+  // inserted nothing.
   async seed(statuses: readonly Status[]): Promise<Written<Status[]>> {
+    const present = await this.all();
+    const keys = new Set(present.map((status) => status.key));
+    if (statuses.every((status) => keys.has(status.key))) return { value: present, seq: null };
     const { results, seq } = await commit(this.#db, [
       ...statuses.map((status) =>
         this.#db
